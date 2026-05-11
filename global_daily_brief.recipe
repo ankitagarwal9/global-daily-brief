@@ -1,0 +1,3406 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+"""
+THE GLOBAL DAILY BRIEF  ·  v12.0
+================================
+Professional daily newspaper aggregating 50+ world-class sources.
+
+CHANGES IN v12:
+  V11 EPUB audit — 2 targeted fixes for remaining 8 shorts
+  ─────────────────────────────────────────────────────────
+  1. FT live-blog / series URL filter:
+     FT live-blog pages ('.../as-it-happened', '.../live') and
+     article-series landing pages are JS-rendered event tickers —
+     no extractable body. Filter added in parse_index RSS loop:
+     FT URLs containing '/as-it-happened' or ending in known
+     series patterns are skipped, freeing those FT feed slots
+     for regular FT articles.
+
+  2. ET /tech/ section extractor:
+     economictimes.indiatimes.com/tech/ articles (technology,
+     artificial-intelligence, funding) use a different page
+     template from ET /markets/ and /industry/. The existing
+     ET rule in _html_extract matched only /markets/ paths.
+     Added dedicated 'economictimes.indiatimes.com/tech' rule
+     with the correct selectors: .artText, .Normal, article tag,
+     and broad content div fallbacks — covering all ET /tech/
+     sub-paths (technology/, artificial-intelligence/, funding/).
+
+CHANGES IN v11:
+  V10 EPUB audit — 4 targeted micro-fixes for the 10 remaining shorts
+  ────────────────────────────────────────────────────────────────────
+  1. CNET /roadshow/ filter:
+     cnet.com/roadshow/news/... articles use a different CMS template
+     (no #article-body). The V10 filter checked for '/news/' anywhere
+     in the URL, so /roadshow/news/ passed through. Fixed: CNET URLs
+     must now match cnet.com strictly at the /news/ path root
+     (url path must start with /news/ after the domain).
+
+  2. CNET lifestyle-under-/news/ title filter:
+     CNET occasionally publishes food, coffee, recipe content under
+     the /news/ path (e.g. "7 Coffee Mistakes", "Bacon Upgrade").
+     Added lifestyle title keywords to _JUNK_KEYWORDS to catch these:
+     'coffee mistakes', 'bacon upgrade', 'best way to make bacon',
+     'meal kit', 'best meal kit', 'recipe', 'cooking tip'.
+
+  3. BBC Sport live-ticker filter:
+     BBC Sport LIVE match pages (bbc.co.uk/sport/.../live) are
+     running commentary pages — not articles. Filtered by URL pattern.
+
+  4. ET Infotech funding-brief title filter:
+     Economic Times /tech/ publishes 150-250 word funding briefs that
+     are genuinely short by design: "X in talks to raise $Y from Z".
+     Added title pattern filter: startup funding brief phrases
+     ('in talks to raise', 'raises funding', 'secures funding',
+     'led by mirae', 'led by general catalyst').
+
+CHANGES IN v10:
+  Post-V9-EPUB audit — two structural feed quality fixes
+  ──────────────────────────────────────────────────────
+  Al Jazeera video/newsfeed filter:
+    AJ video/newsfeed URLs (aljazeera.com/video/newsfeed/...) are
+    literal video segments — no article body exists, only a one-line
+    caption. 8/18 Asia section articles were these unusable shorts.
+    Filter added in parse_index: any AJ URL containing /video/newsfeed/
+    is skipped, freeing those slots for real text articles from the
+    other Asian sources (Hindu, HT, IE, TOI, Firstpost, SCMP, CNA,
+    Nikkei, DW Asia, The Print, Deccan Herald).
+
+  CNET non-news URL filter:
+    CNET's RSS feeds include lifestyle/review/buying-guide content
+    from /tech/, /home/, /deals/ paths (bacon recipe, iPhone Fold
+    rumour roundups, camera comparisons, TV settings guides). These
+    pages use a different React component tree from CNET's /news/
+    articles and produce empty extraction. Only CNET URLs whose path
+    starts with /news/ are now accepted — the 12-15 genuine tech-news
+    articles that extract correctly are unaffected.
+
+CHANGES IN v9:
+  Post-EPUB audit fixes — all 4 confirmed issues from the V8 output
+  ─────────────────────────────────────────────────────────────────
+  1. Date fix: Removed self.timefmt override in _economist_index().
+     The Economist weekly edition is always dated the Friday/Saturday
+     before download — Mar 14 for a Mar 15 download — so it was
+     incorrectly stamping the EPUB title. Calibre now uses today's
+     actual download date in the title.
+
+  2. JoA article body fix: broadened _html_extract rule for
+     journalofaccountancy.com — the old contentSectionArticlePage
+     class no longer exists after their platform migration to
+     aicpa-cima.com. Now falls through to <article>, <main>,
+     and broad content div selectors.
+
+  3. CNET puzzle/game filter: titles matching daily game-answer
+     patterns (NYT Crossword, Wordle, Connections, Strands, etc.)
+     are now rejected in parse_index before they enter the dedup
+     pipeline. These appear in CNET's news RSS but have zero news
+     value for a newspaper format.
+
+  4. NYT: removed dependency on calibre.live module
+     (calibre.web.site_parsers.nytimes) which was silently failing
+     and producing empty articles. Replaced with direct RSS-only
+     approach — rss.nytimes.com carries article summaries in the
+     feed; preprocess_raw_html now handles __NEXT_DATA__ extraction
+     for full text when it's available.
+
+CHANGES IN v8:
+  Full weekly Economist recipe integrated (official Calibre — Kovid Goyal, unkn0wn)
+  ─────────────────────────────────────────────────────────────────────────────────
+  The Economist now uses the Android GraphQL API bypass (API mode, from_web=False).
+  This completely bypasses the paywall by impersonating the official Economist
+  Android app (UA: TheEconomist-Liskov-android, endpoint: cp2-graphql-gateway
+  .p.aws.economist.com/graphql). Module-level functions ported verbatim:
+    safe_dict()             - safe nested dict navigation
+    get_content()           - fetch with Android app headers
+    load_article_from_json()- parse GraphQL/NEXT_DATA JSON → clean HTML
+    process_web_node()      - render all Economist content node types
+    parse_txt/parse_textjson- render rich text annotations (bold, italic, links,
+                              small-caps, subscript, superscript, drop-caps)
+    process_web_list()      - render unordered list nodes
+    process_info_box()      - render infobox/blockquote nodes
+  In print_version(): economist.com URLs are intercepted, the GraphQL API
+  is called with get_article(), and the JSON response is written to a
+  PersistentTemporaryFile. Calibre receives a file:/// path and passes
+  the raw JSON to preprocess_raw_html which calls load_article_from_json().
+  The index (weeklyedition) still uses __NEXT_DATA__ with UA retry logic:
+  if the first fetch fails, retries with random_common_chrome_user_agent().
+
+  MIT Technology Review Magazine integrated (official Calibre — Michael Marotta)
+  ─────────────────────────────────────────────────────────────────────────────────
+  _magazine('MIT_TR') rewritten using the official preload-script JSON approach:
+  fetches the magazine page, extracts article metadata from the <script id=preload>
+  JSON blob (issue date, cover, section groupings), with proper section labels.
+  preprocess_html now applies MIT TR-specific fixes when technologyreview.com URLs
+  are detected: srcset→src, ?w=800 image sizing, figcaption/credit/date IDs.
+  _html_extract updated with prefixedClasses equivalents for MIT TR article bodies.
+
+CHANGES IN v7:
+  Recipes provided — all integrated from official Calibre sources
+  ──────────────────────────────────────────────────────────────
+  Wired:             WIRED_MAG scraper replaced with official RSS feeds
+                     (wired.com/feed/rss + 8 category feeds) + cookie-free
+                     browser (get_browser→self, open_novisit=fresh browser()
+                     no UA) exactly matching official recipe. keep_only_tags
+                     ported: content-header lead-asset article__body.
+                     Wired added to _RoutingBrowser with no-UA routing.
+
+  RT:                Updated _html_extract rule to use official keep_only
+                     (div.article). Added data-srcset image rescue in
+                     preprocess_html — RT uses <source data-srcset> with
+                     /l/ denoting the large image; now correctly rescued.
+                     get_article_url strips query params.
+
+  Business Insider:  All FeedBurner URLs dead since Google shut it down 2023.
+                     Replaced with current direct BI RSS feeds:
+                     businessinsider.com/rss (general), /finance/rss,
+                     /tech/rss, /markets/rss. use_embedded_content=False
+                     with _html_extract rule for article body.
+
+  Economist Espresso: Added as a bonus daily source in Top Global Headlines.
+                     The official recipe requires browser_type=webengine
+                     (Qt JavaScript rendering). We handle this via our
+                     common_english_word_ua() UA and fetch the Espresso
+                     page directly in preprocess_raw_html.
+
+  Note: You provided the ECONOMIST ESPRESSO recipe (daily briefing at
+  economist.com/the-world-in-brief), NOT the full weekly Economist
+  magazine recipe. Our existing __NEXT_DATA__ parser for the weekly
+  edition (economist.com/weeklyedition) remains in place. If you want
+  to get the full weekly Economist recipe, export it from Calibre and
+  share it — the recipe name is "The Economist" not "The Economist
+  Espresso".
+
+  MIT Technology Review: Not provided — existing magazine scraper kept.
+
+CHANGES IN v6:
+  All 4 provided Calibre recipes fully integrated
+  ─────────────────────────────────────────────────
+  FT:   clone_browser() added to recipe class so Calibre's parallel download
+        code path also uses the outbrain UA. preprocess_html() ported exactly
+        (o-topper__standfirst→<p>, n-content-layout__slot figure→#fig, time
+        formatting). Paywalled-notice link fixed — was showing local calibre
+        temp path; now correctly shows the original ft.com URL from RSS.
+  HBR:  _hbr_parse() updated to use plain browser() (no UA) matching the
+        official recipe. clone_browser now present on _RoutingBrowser.
+        Platform BFF endpoint + exact JSON key structure verified.
+  JoA:  Full multi-step JSON service API implemented in _joa_index():
+        issues.html → init.service → filter.service → article index →
+        articles1/articles2/articletypelist services. keep_only_tags
+        correctly set to contentSectionArticlePage.
+  CNET: keep_only_tags updated: section[author] + #article-body +
+        #cnetReview + .deal-content. recursions=1 for multi-page articles.
+        postprocess_html added: moves h1[itemprop=headline] to body top.
+  Economia: replaced broken scraper with direct ICAEW RSS feed
+            https://www.icaew.com/rss/
+
+CHANGES IN v5:
+  Cover removed
+  ─────────────
+  - get_cover_url() returns None — no FT front page, no frontpages.com.
+    Manage via Calibre Preferences if desired.
+
+  FT paywall handling (3-strategy)
+  ─────────────────────────────────
+  - Strategy 1: If <article id="article-body"> has >300 chars → return raw (free)
+  - Strategy 2: Try ld+json NewsArticle → works for some FT article types
+  - Strategy 3 (new): Extract h1 + byline + lede image (always present) +
+    supplement with RSS description cached from parse_index (_ft_desc_cache).
+    Adds a paywalled notice with direct link for subscriber access.
+
+  HBR platform API
+  ─────────────────
+  - _hbr_parse(): extracts contentKey from __NEXT_DATA__, POSTs to
+    platform.hbr.org/hbr/bff/content/article/{path} to retrieve full body.
+    Falls back to visible content extraction if API call fails.
+
+  AICPA / JoA full-page fix
+  ──────────────────────────
+  - Added aicpa-cima.com, journalofaccountancy.com, fm-magazine.com,
+    economia.icaew.com to _html_extract RULES.
+
+  CHANGES IN v4:
+  Browser routing fixed (was root cause of FT failure)
+  ─────────────────────────────────────────────────────
+  - _RoutingBrowser proxy: get_browser() now returns a proxy that routes each
+    request to the correct UA/cookies based on URL.  In v3 our open_novisit
+    override was never called because Calibre fetches via browser.open_novisit()
+    not recipe.open_novisit().  The standalone FT recipe fixes this by returning
+    self from get_browser() — we use a proxy for the same effect without
+    breaking other sources.
+  - FT: _ft_parse now checks article-body has >200 chars before returning raw.
+    FT serves JS-rendered pages where the shell is present but body is empty;
+    previously we returned the empty shell instead of falling through to ld+json.
+
+  Source-specific HTML extraction (_html_extract)
+  ────────────────────────────────────────────────
+  - 30+ domains handled: ET, ESPN, Al Jazeera, Hindu, HT, IE, TOI, Firstpost,
+    Money Control, Live Mint, Business Standard, The Print, Deccan Herald, CNN,
+    Fox News, MSNBC, NY Post, Guardian, Independent, RT, HBR, Ars Technica,
+    CNET, Politico, Euronews, France 24, CNA, DW, Times of Israel, AllAfrica,
+    TechCrunch, The Verge, VentureBeat, Yahoo News.
+  - Each domain maps to the keep_only_tags selectors from its individual Calibre
+    recipe (agency.rtf).  Extraction runs in preprocess_raw_html on the original
+    source HTML before Calibre normalises class names.
+
+  TIME Magazine images
+  ────────────────────
+  - _magazine() for TIME_MAG now builds full article HTML including cover image
+    and stores it in self._time_html_map keyed by article URL.
+    preprocess_raw_html serves the cached HTML for TIME articles.
+
+  Styling
+  ───────
+  - extra_css completely rewritten to match the blueprint mockup:
+    art-meta bar (source badge + read time), proper byline/caption styling,
+    pull-quote blockquotes, dark mode, refined typography.
+
+  Schedule removed (configure manually in Calibre)
+  No cover fallback (by design)
+"""
+
+# ─────────────────────────────────────────────────────────────────────────────
+# IMPORTS
+# ─────────────────────────────────────────────────────────────────────────────
+import json
+import math
+import random
+import re
+import time
+from collections import OrderedDict
+from datetime import datetime, timedelta, timezone
+from urllib.parse import quote, urlencode
+
+from calibre import browser as calibre_browser
+from calibre.web.feeds.news import BasicNewsRecipe
+
+# ─────────────────────────────────────────────────────────────────────────────
+# CONSTANTS
+# ─────────────────────────────────────────────────────────────────────────────
+UTC = timezone.utc
+
+COMMON_UA = (
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+    'AppleWebKit/537.36 (KHTML, like Gecko) '
+    'Chrome/124.0.0.0 Safari/537.36'
+)
+REUTERS_UA = (
+    'ReutersNews/7.11.0.1742843009 Mozilla/5.0 (Linux; Android 14) '
+    'AppleWebKit/537.36 (KHTML, like Gecko) '
+    'Chrome/125.0.6422.165 Mobile Safari/537.36'
+)
+FT_UA        = 'Mozilla/5.0 (Java) outbrain'
+ARCHIVE_DOMS = ('fo', 'is', 'li', 'md', 'ph', 'vn')
+
+# Bloomberg: stable section slugs — skip the full navigation tree API call
+# Format: (display_label, slug, finance_section_name)
+BLOOMBERG_SECTIONS = [
+    ('Top Stories',  'top-stories',  'Markets'),
+    ('Markets',      'markets',      'US Markets'),
+    ('Technology',   'technology',   'Technology & AI'),
+    ('Politics',     'politics',     'Policy & Central Banks'),
+    ('Economics',    'economics',    'Policy & Central Banks'),
+    ('Energy',       'energy',       'Energy & Commodities'),
+    ('Industries',   'industries',   'Corporate & Industry'),
+    ('Wealth',       'wealth',       'Deep Analysis'),
+]
+
+# Junk article keywords — titles containing these are rejected in parse_index.
+# Targets CNET daily game-answer articles polluting the Tech section.
+_JUNK_KEYWORDS = (
+    'nyt mini crossword', 'mini crossword answers', 'mini crossword hints',
+    'wordle hints', 'wordle answer', 'connections hints', 'connections answers',
+    'connections: sports edition', 'spelling bee hints', 'strands hints',
+    'strands answers', 'quordle answers', 'hints and answers for march',
+    'hints and answers for april', 'hints and answers for may',
+    'hints and answers for june', 'hints and answers for july',
+    'hints and answers for august', 'hints and answers for september',
+    'hints and answers for october', 'hints and answers for november',
+    'hints and answers for december', 'hints and answers for january',
+    'hints and answers for february', 'answer and help for march',
+    'answer and help for sunday', 'answer and help for monday',
+    'answer and help for tuesday', 'answer and help for wednesday',
+    'answer and help for thursday', 'answer and help for friday',
+    'answer and help for saturday',
+    # CNET lifestyle content misfiled under /news/
+    'coffee mistakes', 'best way to make bacon', 'bacon upgrade',
+    'best meal kit', 'meal kit', 'you didn\'t know you needed',
+    # ET startup funding briefs (200-word articles, no useful content)
+    'in talks to raise', 'in talks to raise $',
+    'in talks with', 'to raise $',   # "X in talks WITH Y to raise $Z"
+    'raises funding round', 'raises nearly $', 'raises $',
+    'secures funding', 'raises pre-series',
+    'raises series', 'led by mirae asset', 'led by general catalyst',
+    'led by lightspeed', 'led by sequoia', 'led by accel',
+    # BBC live match tickers (running commentary, not articles)
+    'live: ', 'live blog:', 'as it happened', 'as-it-happened',
+)
+
+def _is_junk_article(title):
+    # Return True if this article is a puzzle/game-answer article
+    if not title:
+        return False
+    t = title.lower()
+    return any(kw in t for kw in _JUNK_KEYWORDS)
+
+
+# Source quality ranking — used by semantic dedup to pick winner
+SOURCE_RANK = {
+    'reuters': 10, 'bloomberg': 10, 'ft.com': 9, 'wsj': 9, 'economist': 9,
+    'nytimes': 9,  'bbc': 8,       'guardian': 8, 'ap': 8,  'aljazeera': 8,
+    'cnn': 7,      'wapo': 8,      'independent': 7, 'cnbc': 7, 'times': 7,
+    'default': 5,
+}
+
+
+
+# =============================================================================
+# ECONOMIST — MODULE-LEVEL HELPERS
+# Ported verbatim from the official Calibre Economist recipe (Kovid Goyal, unkn0wn).
+# Used for both the Android GraphQL API mode and web/__NEXT_DATA__ fallback.
+# =============================================================================
+
+def _econ_safe_dict(data, *names):
+    """Safe nested dict navigation — returns {} if any key is missing."""
+    ans = data
+    for x in names:
+        ans = ans.get(x) or {}
+    return ans
+
+
+def _econ_process_list(li_node):
+    li_html = ''
+    for li in li_node['items']:
+        if li.get('textHtml'):
+            li_html += '<li>{}</li>'.format(li['textHtml'])
+        elif li.get('textJson'):
+            li_html += '<li>{}</li>'.format(_econ_parse_textjson(li['textJson']))
+        else:
+            li_html += '<li>{}</li>'.format(li.get('text', ''))
+    return '<ul>' + li_html + '</ul>'
+
+
+def _econ_process_infobox(bx):
+    info = ''
+    for x in _econ_safe_dict(bx, 'components'):
+        info += '<blockquote>{}</blockquote>'.format(_econ_process_node(x))
+    return info
+
+
+def _econ_parse_txt(ty):
+    """Recursively render a rich-text annotation node."""
+    typ      = ty.get('type', '')
+    children = ty.get('children', [])
+    href     = '#'
+    for a in (ty.get('attributes') or ()):
+        if a.get('name') == 'href':
+            href = a.get('value', href)
+            break
+    ch_text = lambda: ''.join(''.join(_econ_parse_txt(c)) for c in children)
+    tag_map = {
+        'text':          lambda: [ty.get('value', '')],
+        'scaps':         lambda: ['<span style="text-transform:uppercase;font-size:0.85em;letter-spacing:0.05em;">{}</span>'.format(ch_text())],
+        'bold':          lambda: ['<b>{}</b>'.format(ch_text())],
+        'drop_caps':     lambda: ['<b>{}</b>'.format(ch_text())],
+        'italic':        lambda: ['<i>{}</i>'.format(ch_text())],
+        'linebreak':     lambda: ['<br>'],
+        'external_link': lambda: ['<a href="{}">{}</a>'.format(href, ch_text())],
+        'internal_link': lambda: ['<a href="{}">{}</a>'.format(href, ch_text())],
+        'ufinish':       lambda: [t for c in children for t in _econ_parse_txt(c)],
+        'subscript':     lambda: ['<sub>{}</sub>'.format(ch_text())],
+        'superscript':   lambda: ['<sup>{}</sup>'.format(ch_text())],
+    }
+    if typ in tag_map:
+        yield from tag_map[typ]()
+
+
+def _econ_parse_textjson(nt):
+    return ''.join(''.join(_econ_parse_txt(n)) for n in nt)
+
+
+def _econ_process_node(node):
+    """Render a single Economist content node → HTML string."""
+    ntype = node.get('type', '')
+    # Helper: get text from node (prefers textHtml, then textJson, then text)
+    def _text():
+        if node.get('textHtml') is not None:
+            return node['textHtml']
+        if node.get('textJson'):
+            return _econ_parse_textjson(node['textJson'])
+        return node.get('text', '')
+
+    if ntype == 'CROSSHEAD':
+        return '<h4>{}</h4>'.format(_text())
+    if ntype in ('PARAGRAPH', 'BOOK_INFO'):
+        return '\n<p>{}</p>'.format(_text())
+    if ntype == 'IMAGE' or node.get('__typename') == 'ImageComponent':
+        alt = '' if node.get('altText') is None else node.get('altText', '')
+        cap = ''
+        cap_node = node.get('caption') or {}
+        if cap_node.get('textHtml') is not None:
+            cap = cap_node['textHtml']
+        elif cap_node.get('textJson'):
+            cap = _econ_parse_textjson(cap_node['textJson'])
+        elif cap_node.get('text'):
+            cap = cap_node['text']
+        return '<div><img src="{}" title="{}"></div><div style="text-align:center;font-size:small;">{}</div>'.format(
+            node.get('url', ''), alt, cap)
+    if ntype == 'PULL_QUOTE':
+        return '<blockquote>{}</blockquote>'.format(_text())
+    if ntype == 'BLOCK_QUOTE':
+        return '<blockquote><i>{}</i></blockquote>'.format(_text())
+    if ntype == 'DIVIDER':
+        return '<hr>'
+    if ntype == 'INFOGRAPHIC':
+        if node.get('fallback'):
+            return _econ_process_node(node['fallback'])
+    if ntype == 'INFOBOX':
+        return _econ_process_infobox(node)
+    if ntype == 'UNORDERED_LIST':
+        if node.get('items'):
+            return _econ_process_list(node)
+    return ''
+
+
+def _econ_load_article(raw):
+    """
+    Parse Economist article from either:
+      - GraphQL API response  (data.findArticleByUrl)
+      - __NEXT_DATA__ JSON    (props.pageProps.cp2Content or .content)
+    Returns clean HTML string.
+    """
+    try:
+        data = json.loads(raw)['data']['findArticleByUrl']
+    except Exception:
+        try:
+            data = json.loads(raw)['props']['pageProps']['cp2Content']
+        except Exception:
+            data = json.loads(raw)['props']['pageProps']['content']
+
+    body = ''
+    fly = data.get('flyTitle', '')
+    if fly:
+        body += '<div style="color:red;font-size:small;font-weight:bold;">{}</div>'.format(fly)
+    body += '<h1>{}</h1>'.format(data.get('headline', ''))
+    rubric = data.get('rubric')
+    if rubric:
+        body += '<div style="font-style:italic;color:#202020;">{}</div>'.format(rubric)
+    # Date
+    try:
+        date_str = data.get('dateModified') or data['datePublished']
+        dt = datetime.fromisoformat(date_str[:-1]) + timedelta(seconds=time.timezone)
+        date_display = dt.strftime('%b %d, %Y %I:%M %p')
+        dateline = data.get('dateline')
+        if dateline:
+            body += '<p style="color:gray;font-size:small;">{} | {}</p>'.format(
+                date_display, dateline)
+        else:
+            body += '<p style="color:gray;font-size:small;">{}</p>'.format(date_display)
+    except Exception:
+        pass
+    # Lead image
+    lead = data.get('leadComponent') or {}
+    if lead:
+        body += _econ_process_node(lead)
+    # Byline
+    byline = data.get('byline')
+    if byline:
+        body += '<p style="color:gray;font-size:small;"><i>By {}</i></p>'.format(byline)
+    # Body nodes
+    for node in (data.get('body') or []):
+        body += _econ_process_node(node)
+    return '<html><body><article>' + body + '</article></body></html>'
+
+
+def _econ_get_content(url_):
+    """Fetch URL using the Economist Android app UA + headers."""
+    from uuid import uuid4
+    headers = {
+        'User-Agent':           'TheEconomist-Liskov-android',
+        'accept':               'multipart/mixed; deferSpec=20220824, application/json',
+        'accept-encoding':      'gzip',
+        'content-type':         'application/json',
+        'x-app-trace-id':       str(uuid4()),
+        'x-economist-consumer': 'TheEconomist-Liskov-android',
+        'x-teg-client-name':    'Economist-Android',
+        'x-teg-client-os':      'Android',
+        'x-teg-client-version': '4.40.0',
+    }
+    from mechanize import Request as _MechReq
+    br  = calibre_browser()
+    req = _MechReq(url_, headers=headers)
+    return br.open(req).read()
+
+
+# =============================================================================
+# ROUTING BROWSER PROXY
+# Routes each request to the correct User-Agent / cookie config based on URL.
+# Calibre calls get_browser() once per article and then calls open_novisit()
+# on the returned object.  By returning this proxy, ALL fetches go through
+# our URL-routing logic regardless of which Calibre code path triggered them.
+# =============================================================================
+class _RoutingBrowser:
+    """Thin proxy around calibre_browser that swaps UA/cookies per URL."""
+
+    def __init__(self, default_br):
+        self._default = default_br
+
+    def _browser_for(self, url):
+        url = url if isinstance(url, str) else getattr(url, 'get_full_url', lambda: str(url))()
+        # FT: fresh no-cookie browser with outbrain UA — critical for bypass
+        if 'ft.com' in url and 'format=rss' not in url:
+            br = calibre_browser(user_agent=FT_UA)
+            return br
+        # Reuters mobile API: needs Reuters UA + geo cookie
+        if 'reuters.com/mobile' in url:
+            br = calibre_browser(user_agent=REUTERS_UA)
+            br.addheaders += [('cookie', 'reuters-geo={"country":"-"; "region":"-"}=')]
+            return br
+        # Wired: no cookies, no specific UA (official recipe uses plain browser())
+        if 'wired.com' in url:
+            return calibre_browser()
+        return self._default
+
+    def open_novisit(self, *args, **kwargs):
+        url = args[0] if args else ''
+        return self._browser_for(url).open_novisit(*args, **kwargs)
+
+    def open(self, *args, **kwargs):
+        return self.open_novisit(*args, **kwargs)
+
+    def clone_browser(self, *args, **kwargs):
+        """Calibre calls clone_browser() for parallel downloads.
+        Return self so the same routing logic applies to every request."""
+        return self
+
+    def __getattr__(self, name):
+        return getattr(self._default, name)
+
+
+# =============================================================================
+# MODULE-LEVEL ARTICLE PARSERS
+# (Each is a pure function — no class state — for clarity and testability)
+# =============================================================================
+
+# ─────────────────────────────────────────────────────────────────────────────
+# SEMANTIC DEDUP  ──  TF-IDF word-overlap fingerprint (pure stdlib)
+# ─────────────────────────────────────────────────────────────────────────────
+_STOP = frozenset(
+    'a an the and or but in on at to for of with by from is are was were be '
+    'been being have has had do does did will would could should may might must '
+    'shall can not no nor so yet both either neither each few more most other '
+    'some such than that this these those what which who whom whose when where '
+    'why how all any many much now then here there says said told it its his '
+    'her our their we they he she i you its as up out into over after'.split()
+)
+
+
+def _words(text):
+    """Tokenise text into lowercase alpha words, minus stopwords."""
+    return [
+        w for w in re.findall(r'[a-z]{3,}', (text or '').lower())
+        if w not in _STOP
+    ]
+
+
+def _fingerprint(title, desc=''):
+    """Return a frozenset of significant words from title + description."""
+    return frozenset(_words((title or '') + ' ' + (desc or '')))
+
+
+def _source_rank(url):
+    url = (url or '').lower()
+    for key, rank in SOURCE_RANK.items():
+        if key in url:
+            return rank
+    return SOURCE_RANK['default']
+
+
+def semantic_dedup(articles, threshold=0.72):
+    """
+    Remove near-duplicate articles using Jaccard similarity on word sets.
+    When duplicates are found, keep the article from the highest-ranked source.
+    Returns deduplicated list preserving order of first occurrence of each cluster.
+    """
+    if len(articles) < 2:
+        return articles
+
+    fps    = [_fingerprint(a.get('title') or '', a.get('description') or '')
+              for a in articles]
+    keep   = [True] * len(articles)
+
+    for i in range(len(articles)):
+        if not keep[i]:
+            continue
+        for j in range(i + 1, len(articles)):
+            if not keep[j]:
+                continue
+            a_fp, b_fp = fps[i], fps[j]
+            if not a_fp or not b_fp:
+                continue
+            intersection = len(a_fp & b_fp)
+            union        = len(a_fp | b_fp)
+            if union == 0:
+                continue
+            jaccard = intersection / union
+            if jaccard >= threshold:
+                # Keep higher-ranked source; on tie keep earlier (i)
+                rank_i = _source_rank(articles[i].get('url', ''))
+                rank_j = _source_rank(articles[j].get('url', ''))
+                if rank_j > rank_i:
+                    keep[i] = False
+                    fps[i]  = b_fp   # propagate winner's fingerprint
+                    break
+                else:
+                    keep[j] = False
+
+    return [a for a, k in zip(articles, keep) if k]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# READING TIME  ──  estimate minutes from character count or feed metadata
+# ─────────────────────────────────────────────────────────────────────────────
+def _reading_time(entry=None, char_count=0):
+    """
+    Return estimated reading time string like '4 min read'.
+    Uses feed 'itunes_duration' / 'media_content' length if available,
+    otherwise estimates from character count (avg English: ~1000 chars/min).
+    """
+    # Try feed metadata first
+    if entry:
+        # Reuters / Bloomberg embed read_minutes directly in their JSON
+        rm = entry.get('read_minutes') or entry.get('estimatedReadTime')
+        if rm:
+            try:
+                return '{} min read'.format(int(rm))
+            except (ValueError, TypeError):
+                pass
+        # Calibre feedparser entry content length
+        content = entry.get('content', [{}])
+        if isinstance(content, list) and content:
+            char_count = max(char_count, len(content[0].get('value', '')))
+        summary = entry.get('summary', '')
+        char_count = max(char_count, len(summary))
+
+    if char_count > 200:
+        mins = max(1, round(char_count / 1000))
+        return '{} min read'.format(mins)
+    return ''
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# BBC  ──  __INITIAL_DATA__ JSON parser (unchanged from v2)
+# ─────────────────────────────────────────────────────────────────────────────
+def _bbc_fragment(x):
+    if not isinstance(x, dict):
+        return ''
+    xt = x.get('type', '')
+    if xt == 'fragment':
+        model  = x.get('model', {})
+        attrs  = model.get('attributes', [])
+        text   = model.get('text', '')
+        if not text:
+            return ''
+        styles = []
+        if 'bold'   in attrs: styles.append('font-weight:bold')
+        if 'italic' in attrs or 'italics' in attrs: styles.append('font-style:italic')
+        return ('<span style="{}">{}</span>'.format(';'.join(styles), text)
+                if styles else text)
+    if xt == 'urlLink':
+        m = x.get('model', {})
+        return '<a href="{}">{}</a>'.format(m.get('locator', '#'), m.get('text', ''))
+    return ''
+
+
+def _bbc_paragraph(block):
+    return ''.join(_bbc_fragment(x) for x in block.get('model', {}).get('blocks', []))
+
+
+def _bbc_list_items(block):
+    items = []
+    for x in block.get('model', {}).get('blocks', []):
+        if x.get('type') == 'listItem':
+            items.append('<li>{}</li>'.format(_bbc_paragraph(x)))
+    return ''.join(items)
+
+
+def _bbc_image(block):
+    model = block.get('model', {})
+    img   = model.get('image', {})
+    src   = img.get('originalSrc') or img.get('src') or ''
+    if not src:
+        return ''
+    cap_model = model.get('caption')
+    cap = ''
+    if cap_model and cap_model.get('type') == 'text':
+        cap = _bbc_paragraph(cap_model)
+    return '<figure><img src="{}" alt="{}"/>{}</figure>'.format(
+        src, img.get('alt') or '',
+        '<figcaption>{}</figcaption>'.format(cap) if cap else ''
+    )
+
+
+def _bbc_text_block(block):
+    lines = []
+    for x in block.get('model', {}).get('blocks', []):
+        xt = x.get('type', '')
+        if xt == 'paragraph':
+            lines.append('<p>{}</p>'.format(_bbc_paragraph(x)))
+        elif xt == 'unorderedList':
+            lines.append('<ul>{}</ul>'.format(_bbc_list_items(x)))
+        elif xt == 'orderedList':
+            lines.append('<ol>{}</ol>'.format(_bbc_list_items(x)))
+    return ''.join(lines)
+
+
+def _bbc_parse(raw, abort_article):
+    marker = '>window.__INITIAL_DATA__="{'
+    idx    = raw.find(marker)
+    if idx < 0:
+        return raw
+    try:
+        snippet   = raw[idx + len(marker) - 2:]
+        end_idx   = snippet.find('}";</script>')
+        raw_jstr  = snippet[:end_idx + 1]
+        data      = json.loads(json.loads('"' + raw_jstr + '"'))
+        root      = data.get('data', {})
+        article   = None
+        for key in root:
+            if key.startswith('article?'):
+                article = root[key].get('data')
+                break
+        if article is None:
+            for key in root:
+                if key.startswith('media-experience?'):
+                    abort_article('Skipping video article')
+                    return raw
+            return raw
+        lines = []
+        if article.get('headline'):
+            lines.append('<h1>{}</h1>'.format(article['headline']))
+        contrib = article.get('contributor') or {}
+        if contrib.get('title'):
+            lines.append('<p class="byline">{}</p>'.format(contrib['title']))
+        for block in (article.get('content') or {}).get('model', {}).get('blocks', []):
+            bt = block.get('type')
+            if bt == 'image':
+                lines.append(_bbc_image(block))
+            elif bt == 'text':
+                lines.append(_bbc_text_block(block))
+        return '<html><body><article>' + ''.join(lines) + '</article></body></html>'
+    except Exception:
+        return raw
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# REUTERS  ──  Mobile JSON article parser (unchanged from v2)
+# ─────────────────────────────────────────────────────────────────────────────
+def _reuters_parse(raw, img_width='480'):
+    res  = '&width=' + img_width
+    body = ''
+    try:
+        data_list = json.loads(raw)
+    except Exception:
+        return '<html><body><p>Reuters article unavailable.</p></body></html>'
+    for det in data_list:
+        if not isinstance(det, dict) or det.get('type') != 'article_detail':
+            continue
+        art   = det['data']['article']
+        body += '<h1>{}</h1>'.format(art.get('title', ''))
+        if art.get('description'):
+            body += '<p class="desc">{}</p>'.format(art['description'])
+        if art.get('authors'):
+            body += '<p class="byline">By {}</p>'.format(
+                ', '.join(a.get('byline', '') for a in art['authors']))
+        th = art.get('thumbnail')
+        if th and th.get('type') == 'image':
+            body += '<figure><img src="{}"><figcaption>{}</figcaption></figure>'.format(
+                th.get('resizer_url', '').split('&')[0] + res,
+                th.get('caption', ''))
+        upd = art.get('updated_time') or art.get('display_time', '')
+        if upd:
+            try:
+                dt   = datetime.fromisoformat(upd[:-1]) + timedelta(seconds=time.timezone)
+                body += '<p class="dateline">{} min · {}</p>'.format(
+                    art.get('read_minutes', '?'), dt.strftime('%b %d, %Y %I:%M %p'))
+            except Exception:
+                pass
+        summary = art.get('summary', [])
+        if summary:
+            body += '<blockquote><ul>' + ''.join(
+                '<li>{}</li>'.format(s['description']) for s in summary
+            ) + '</ul></blockquote>'
+        for el in art.get('content_elements', []):
+            etype = el.get('type', '')
+            if etype == 'paragraph':
+                body += '<p>{}</p>'.format(el.get('content', ''))
+            elif etype == 'header':
+                body += '<h4>{}</h4>'.format(el.get('content', ''))
+            elif etype == 'graphic':
+                body += '<figure><img src="{}"><figcaption>{}</figcaption></figure>'.format(
+                    el.get('resizer_url', '').split('&')[0] + res,
+                    el.get('description', ''))
+        if art.get('sign_off'):
+            body += '<p class="byline">{}</p>'.format(art['sign_off'])
+    return ('<html><body><div>' + body + '</div></body></html>'
+            if body else
+            '<html><body><p>Reuters article unavailable.</p></body></html>')
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# BLOOMBERG  ──  Optimised BW-first article parser
+#
+# v3 architecture:
+#   parse_index  stores the article's longURL (bloomberg.com/news/articles/...)
+#                plus pre-fetched metadata (title, byline, category, lede image,
+#                estimated reading time) serialised into the article description.
+#   print_version converts that longURL straight to the BW HTML endpoint.
+#   preprocess_raw_html  reassembles header + body from the stored metadata +
+#                BW HTML — no second request needed.
+#
+# This collapses the original 2-request per-article chain into 1.
+# ─────────────────────────────────────────────────────────────────────────────
+_BB_META_SEP = '\x1e'  # ASCII record separator — safe inside JSON strings
+
+
+def _bloomberg_pack_meta(data):
+    """Serialise Bloomberg story metadata into a compact string stored in description."""
+    fields = [
+        data.get('title', ''),
+        data.get('byline', ''),
+        data.get('primaryCategory', ''),
+        str(data.get('updatedAt', 0)),
+        (data.get('ledeImage') or {}).get('imageURLs', {}).get('default', ''),
+        ((data.get('ledeImage') or {}).get('caption', '') or ''),
+        ((data.get('ledeImage') or {}).get('credit', '') or ''),
+        str(data.get('wordCount', 0)),
+        data.get('abstract') and '||'.join(data['abstract']) or '',
+        data.get('summary', ''),
+        data.get('longURL', ''),
+    ]
+    return _BB_META_SEP.join(str(f) for f in fields)
+
+
+def _bloomberg_unpack_meta(packed):
+    """Unpack metadata string back into a dict."""
+    parts = (packed or '').split(_BB_META_SEP)
+    while len(parts) < 11:
+        parts.append('')
+    keys = ['title', 'byline', 'cat', 'updated_ts', 'lede_img',
+            'lede_cap', 'lede_credit', 'word_count', 'abstract', 'summary', 'long_url']
+    return dict(zip(keys, parts))
+
+
+def _bloomberg_build_html(meta, bw_html, img_width='600'):
+    """
+    Assemble final Bloomberg article HTML from pre-fetched metadata + BW body.
+    meta: dict from _bloomberg_unpack_meta()
+    bw_html: raw HTML string from the BW endpoint (may be empty)
+    """
+    title   = meta.get('title', '')
+    byline  = meta.get('byline', '')
+    cat     = meta.get('cat', '')
+    ts      = meta.get('updated_ts', '0')
+    img_url = meta.get('lede_img', '')
+    img_cap = meta.get('lede_cap', '')
+    img_cre = meta.get('lede_credit', '')
+    wc      = meta.get('word_count', '0')
+    abstract_raw = meta.get('abstract', '')
+    summary = meta.get('summary', '')
+
+    header = ''
+    if cat:
+        header += '<p class="label">{}</p>'.format(cat)
+    header += '<h1 class="art-title">{}</h1>'.format(title)
+
+    if abstract_raw:
+        items = abstract_raw.split('||')
+        header += '<ul class="abstract">' + ''.join(
+            '<li>{}</li>'.format(x) for x in items if x
+        ) + '</ul>'
+    elif summary:
+        header += '<p class="desc">{}</p>'.format(summary)
+
+    if byline or ts:
+        auth_str = 'By {} · '.format(byline) if byline else ''
+        time_str = ''
+        try:
+            dt = datetime.fromtimestamp(int(ts) + time.timezone)
+            time_str = dt.strftime('%b %d, %Y %I:%M %p')
+        except Exception:
+            pass
+        wc_str = ''
+        try:
+            if int(wc) > 0:
+                mins = max(1, round(int(wc) / 250))
+                wc_str = ' · {} min read'.format(mins)
+        except Exception:
+            pass
+        header += '<p class="byline">{}{}{}</p>'.format(auth_str, time_str, wc_str)
+
+    if img_url and img_url not in (bw_html or ''):
+        cap_text = ' '.join(filter(None, [img_cap, img_cre])).strip()
+        header += '<figure><img src="{}">{}</figure>'.format(
+            img_url,
+            '<figcaption>{}</figcaption>'.format(cap_text) if cap_text else ''
+        )
+
+    body = bw_html or '<p><em>Article body unavailable — open in browser.</em></p>'
+    return '<html><body><div>' + header + '<div>' + body + '</div></div></body></html>'
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# FT  ──  ld+json article extraction (unchanged from v2)
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _ft_parse(raw, url, rss_desc=''):
+    """
+    Parse FT article HTML.
+    Ported directly from the official Calibre FT recipe (Kovid Goyal, unkn0wn).
+
+    Strategy:
+      1. If <article id="article-body"> has content → keep_only_tags extraction
+      2. Try ld+json NewsArticle fallback with full body + embedded image support
+      3. Graceful teaser: h1 + standfirst + image + RSS description + subscriber link
+    """
+    from calibre.ebooks.BeautifulSoup import BeautifulSoup
+
+    # ── Helper: resize FT image URL ──────────────────────────────────────
+    def resize_img(img_url, width='600'):
+        return (
+            'https://www.ft.com/__origami/service/image/v2/images/raw/'
+            + quote(img_url, safe='')
+            + '?dpr=2&fit=scale-down&quality=medium&source=next&width=' + width
+        )
+
+    # ── Helper: insert embedded [url] image links ─────────────────────────
+    def insert_image(m):
+        img_url = m.group()[1:-1]
+        if 'studio' not in img_url:
+            img_url = resize_img(img_url)
+        return '<span><img src="{}"></span></p><p>'.format(img_url)
+
+    try:
+        from html5_parser import parse as html5parse
+        root = html5parse(raw)
+
+        # ── Strategy 1: Full article body present ────────────────────────
+        if root.xpath('//article[@id="article-body"]'):
+            body_text = ''.join(
+                root.xpath('//article[@id="article-body"]')[0].itertext()
+            ).strip()
+            if len(body_text) > 300:
+                return raw   # let keep_only_tags + preprocess_html handle it
+
+        # ── Strategy 2: ld+json NewsArticle (same as official recipe) ────
+        m = re.search(
+            r'type="application/ld\+json">[^<]+?"@type":"NewsArticle"', raw)
+        if m:
+            try:
+                snippet = raw[m.start():].split('>', 1)[1]
+                data    = json.JSONDecoder().raw_decode(snippet)[0]
+                title   = data.get('headline', '')
+                body    = data.get('articleBody', '')
+                if body and len(body) > 200:
+                    body = body.replace('\n\n', '<p>')
+                    # embedded image links: [https://...] → <img>
+                    body = re.sub(r'\[https://\S+?\]', insert_image, body)
+                    author = ''
+                    try:
+                        author = data['author']['name']
+                    except (TypeError, KeyError):
+                        try:
+                            author = ' and '.join(
+                                x['name'] for x in (data.get('author') or []))
+                        except Exception:
+                            pass
+                    desc = ''
+                    if data.get('description'):
+                        desc = '<h2>{}</h2>'.format(data['description'])
+                    img_html = ''
+                    if data.get('image') and isinstance(data['image'], dict):
+                        img_url = data['image'].get('url', '')
+                        if img_url and img_url not in body:
+                            img_html = '<p><img src="{}">'.format(
+                                resize_img(img_url))
+                    return (
+                        '<html><body><div class="body_json">'
+                        + '<h1>{}</h1>'.format(title)
+                        + desc
+                        + '<h3>{}</h3>'.format(author)
+                        + img_html + '<p>' + body
+                        + '</div></body></html>'
+                    )
+            except Exception:
+                pass
+
+        # ── Strategy 3: Extract what IS served + RSS teaser ──────────────
+        soup = BeautifulSoup(raw)
+        title = ''
+        h1 = soup.find('h1')
+        if h1: title = h1.get_text(strip=True)
+
+        standfirst = ''
+        for sel in ['o-topper__standfirst', 'sc-9a00e']:
+            el = soup.find(attrs={'class': lambda c: c and sel in ' '.join(
+                c if isinstance(c, list) else [c])})
+            if el:
+                t = el.get_text(strip=True)
+                if t:
+                    standfirst = t
+                    break
+
+        img_html = ''
+        for img in soup.findAll('img'):
+            src_attr = img.get('src', '')
+            if src_attr and src_attr.startswith('http') and 'placeholder' not in src_attr:
+                img_html = '<figure><img src="{}"></figure>'.format(src_attr)
+                break
+
+        byline = ''
+        for cls in ['byline', 'byline1']:
+            el = soup.find(attrs={'class': lambda c: c and cls in ' '.join(
+                c if isinstance(c, list) else [c])})
+            if el:
+                byline = el.get_text(strip=True)
+                break
+
+        # Use the actual ft.com URL (from url param), not any local calibre path
+        ft_url = url if url.startswith('https://www.ft.com') else ''
+
+        body_parts = []
+        if standfirst:
+            body_parts.append('<p class="desc">{}</p>'.format(standfirst))
+        if rss_desc and rss_desc.strip() != standfirst:
+            body_parts.append('<p>{}</p>'.format(rss_desc))
+
+        subscriber_notice = ''
+        if ft_url:
+            subscriber_notice = (
+                '<p style="border-left:3px solid #ddd;padding-left:1em;'
+                'color:#888;font-style:italic;font-size:0.9em;">'
+                'Full article for FT subscribers: '
+                '<a href="{0}">{0}</a></p>'.format(ft_url)
+            )
+
+        return (
+            '<html><body><div class="body_json">'
+            + ('<h1>{}</h1>'.format(title) if title else '')
+            + img_html
+            + ('<p class="byline">{}</p>'.format(byline) if byline else '')
+            + ''.join(body_parts)
+            + subscriber_notice
+            + '</div></body></html>'
+        )
+    except Exception:
+        return raw
+
+
+def _ft_postprocess_html(soup):
+    """
+    Ported directly from the official Calibre FT recipe's preprocess_html.
+    Runs after content extraction to clean up FT-specific markup.
+    """
+    from calibre.web.feeds.news import classes as cal_classes
+    p = soup.find(attrs={'class': lambda c: c and 'o-topper__standfirst' in ' '.join(
+        c if isinstance(c, list) else [c])})
+    if p:
+        p.name = 'p'
+    for div in soup.findAll(attrs={'class': lambda c: c and 'article-info__time-byline-content' in ' '.join(
+            c if isinstance(c, list) else [c])}):
+        for p_ in div.findAll('p'):
+            p_.name = 'div'
+    for tim in soup.findAll('time'):
+        if tim.string:
+            tim.string = ' ' + tim.string
+    for con in soup.findAll(attrs={'class': lambda c: c and 'n-content-layout__slot' in ' '.join(
+            c if isinstance(c, list) else [c])}):
+        if con.find('figure'):
+            con['id'] = 'fig'
+    return soup
+
+
+def _wapo_parse(raw, url):
+    if '/interactive/' in url:
+        return '<html><body><article><h1>Interactive — open in browser</h1></article></body></html>'
+    try:
+        from html5_parser import parse as html5parse
+        root    = html5parse(raw)
+        scripts = root.xpath('//script[@id="__NEXT_DATA__"]')
+        if not scripts:
+            return raw
+        data    = json.loads(scripts[0].text)['props']['pageProps']['globalContent']
+        label   = (data.get('label') or {}).get('basic', {}).get('text', '')
+        title   = (data.get('headlines') or {}).get('basic', '')
+        sub     = (data.get('description') or {}).get('basic', '')
+        pi      = (data.get('promo_items') or {}).get('basic', {})
+        promo   = ''
+        if pi.get('type') == 'image':
+            promo = '<figure><img src="{}"><figcaption>{}</figcaption></figure>'.format(
+                pi.get('url', ''), pi.get('credits_caption_display', ''))
+        credits = (data.get('credits') or {}).get('by', [])
+        auth    = ', '.join(x.get('name', '') for x in credits)
+        pub     = (data.get('publish_date') or '')[:10]
+        body    = ''
+        for el in data.get('content_elements', []):
+            if el['type'] == 'text':
+                body += '<p>{}</p>'.format(el.get('content', ''))
+            elif el['type'] == 'image':
+                body += '<figure><img src="{}"><figcaption>{}</figcaption></figure>'.format(
+                    el.get('url', ''), el.get('credits_caption_display', ''))
+            elif el['type'] == 'list':
+                body += '<ul>' + ''.join(
+                    '<li>{}</li>'.format(li.get('content', ''))
+                    for li in el.get('items', []) if li.get('content')
+                ) + '</ul>'
+        return (
+            '<html><body><div>'
+            + ('<p class="label">{}</p>'.format(label) if label else '')
+            + '<h1>{}</h1>'.format(title)
+            + ('<p class="desc">{}</p>'.format(sub) if sub else '')
+            + promo
+            + ('<p class="byline">By {} · {}</p>'.format(auth, pub) if auth else '')
+            + body + '</div></body></html>'
+        )
+    except Exception:
+        return raw
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# ECONOMIST  ──  __NEXT_DATA__ (unchanged from v2)
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def _hbr_parse(raw, url):
+    """
+    Parse HBR article using the official Calibre HBR recipe approach.
+    Extracts contentKey from __NEXT_DATA__, POSTs to platform.hbr.org BFF.
+    Uses plain browser() with NO special UA (official recipe sends no cookies).
+    """
+    try:
+        from html5_parser import parse as html5parse
+        from mechanize import Request as MechRequest
+        from calibre import browser as cal_browser, random_user_agent
+        from urllib.parse import urlparse as urlp
+
+        root    = html5parse(raw)
+        scripts = root.xpath('//script[@id="__NEXT_DATA__"]')
+        if not scripts:
+            return raw
+
+        page_data = json.loads(scripts[0].text)
+        art_data  = (page_data.get('props', {})
+                              .get('pageProps', {})
+                              .get('article', {}))
+        if not art_data:
+            return raw
+
+        # ── Build header from page metadata ──────────────────────────────
+        topic = ''
+        if art_data.get('primaryTopic'):
+            topic = '<div class="topic">{}</div>'.format(art_data['primaryTopic'])
+
+        title = '<h1>{}</h1>'.format(art_data.get('title', ''))
+
+        dek = ''
+        if art_data.get('dek'):
+            dek = '<p class="sub">{}</p>'.format(art_data['dek'])
+
+        hero = ''
+        try:
+            hero_src = art_data['hero']['image']['defaultSrc']
+            if not hero_src.startswith('http'):
+                hero_src = 'https://www.hbr.org' + hero_src
+            hero = '<figure><img src="{}"></figure>'.format(hero_src)
+        except (KeyError, TypeError):
+            pass
+
+        auth = ''
+        if art_data.get('authors'):
+            names = ', '.join(x['name'] for x in art_data['authors'])
+            auth = '<p class="auth">By {}</p>'.format(names)
+
+        # ── POST to platform BFF for full article body ────────────────────
+        content_key  = art_data.get('contentKey', '')
+        body         = ''
+        if content_key:
+            endpoint = (
+                'https://platform.hbr.org/hbr/bff/content/article'
+                + urlp(url).path
+            )
+            headers = {
+                'User-Agent': random_user_agent(),
+                'Pragma':         'no-cache',
+                'Cache-Control':  'no-cache',
+                'Content-Type':   'application/json',
+            }
+            try:
+                # Use plain browser() — same as official recipe
+                br  = cal_browser()
+                req = MechRequest(
+                    endpoint,
+                    headers=headers,
+                    data=json.dumps({'contentKey': content_key}).encode('utf-8'),
+                    method='POST',
+                )
+                res  = br.open(req, timeout=20)
+                body = json.loads(res.read()).get('content', '')
+            except Exception as err:
+                # API failed — extract visible content as fallback
+                from calibre.ebooks.BeautifulSoup import BeautifulSoup
+                soup = BeautifulSoup(raw)
+                for cls in ['contentSectionArticlePage', 'article-body',
+                             'article-content']:
+                    el = soup.find(attrs={'class': lambda c: c and cls in (
+                        ' '.join(c) if isinstance(c, list) else c)})
+                    if el:
+                        body = str(el)
+                        break
+
+        return (
+            '<html><body><article>'
+            + topic + title + dek + hero + auth
+            + '<div>' + body + '</div>'
+            + '</article></body></html>'
+        )
+    except Exception:
+        return raw
+
+
+def _economist_node(node, img_width='600'):
+    ntype    = node.get('type', '')
+    text_html = node.get('textHtml') or node.get('text', '')
+    if ntype in ('PARAGRAPH', 'BOOK_INFO'):
+        return '\n<p>{}</p>'.format(text_html)
+    if ntype == 'CROSSHEAD':
+        return '<h4>{}</h4>'.format(text_html)
+    if ntype == 'IMAGE' or node.get('__typename') == 'ImageComponent':
+        cap = (node.get('caption') or {})
+        cap_text = cap.get('textHtml') or cap.get('text', '')
+        return '<figure><img src="{}" alt="{}">{}</figure>'.format(
+            node.get('url', ''), node.get('altText', ''),
+            '<figcaption>{}</figcaption>'.format(cap_text) if cap_text else '')
+    if ntype == 'PULL_QUOTE':
+        return '<blockquote>{}</blockquote>'.format(text_html)
+    if ntype == 'BLOCK_QUOTE':
+        return '<blockquote><em>{}</em></blockquote>'.format(text_html)
+    if ntype == 'DIVIDER':
+        return '<hr>'
+    if ntype == 'INFOBOX':
+        return '<blockquote>' + ''.join(
+            _economist_node(c, img_width) for c in node.get('components', [])
+        ) + '</blockquote>'
+    if ntype == 'UNORDERED_LIST':
+        return '<ul>' + ''.join(
+            '<li>{}</li>'.format(
+                item.get('textHtml') or item.get('text', '')
+            ) for item in node.get('items', [])
+        ) + '</ul>'
+    if ntype == 'INFOGRAPHIC' and node.get('fallback'):
+        return _economist_node(node['fallback'], img_width)
+    return ''
+
+
+
+def _economist_parse(raw, url, img_width='600'):
+    """
+    Parse Economist article HTML.
+    In API mode (raw starts with '{' or '['), delegates to _econ_load_article().
+    In web mode, extracts __NEXT_DATA__ and delegates to _econ_load_article().
+    Post-processes with lxml for small-caps, <small> uppercase, h2→h4, etc.
+    """
+    if '/interactive/' in url:
+        return ('<html><body><article><h1>Article not available.</h1>'
+                '<em>This article is interactive — open in browser.</em>'
+                '</article></body></html>')
+    try:
+        from html5_parser import parse as html5parse
+        from lxml import etree
+
+        # Determine source: raw JSON (API mode) or HTML with __NEXT_DATA__
+        raw_stripped = raw.strip() if isinstance(raw, str) else ''
+        if raw_stripped.startswith('{') or raw_stripped.startswith('['):
+            html = _econ_load_article(raw)
+        else:
+            root_ = html5parse(raw)
+            scripts = root_.xpath('//script[@id="__NEXT_DATA__"]')
+            if not scripts:
+                return raw
+            html = _econ_load_article(scripts[0].text)
+
+        # Post-process with lxml (exact same as official recipe)
+        root = html5parse(html)
+        for x in root.xpath(
+            '//*[name()="script" or name()="style" or name()="source" or name()="meta"]'
+        ):
+            x.getparent().remove(x)
+        for init in root.xpath('//span[@data-caps="initial"]'):
+            init.set('style', 'font-weight:bold;')
+        for x in root.xpath('//small'):
+            if x.text and len(x) == 0:
+                x.text = x.text.upper()
+                x.tag  = 'span'
+                x.set('style',
+                      'text-transform:uppercase;font-size:0.85em;letter-spacing:0.05em;')
+        for h2 in root.xpath('//h2'):
+            h2.tag = 'h4'
+        for x in root.xpath('//figcaption'):
+            x.set('style', 'text-align:center;font-size:small;')
+        for x in root.xpath('//cite'):
+            x.tag = 'blockquote'
+            x.set('style', 'color:#404040;')
+        # Image CDN resize
+        for img in root.xpath('//img[@src]'):
+            src_attr = img.get('src', '')
+            if 'economist.com/' in src_attr and 'cdn-cgi' not in src_attr:
+                img.set('src', src_attr.replace(
+                    'economist.com/',
+                    'economist.com/cdn-cgi/image/width={},quality=80,format=auto/'.format(img_width)
+                ))
+        return etree.tostring(root, encoding='unicode')
+    except Exception:
+        return raw
+
+
+def _nikkei_parse(raw, url):
+    try:
+        from html5_parser import parse as html5parse
+        root    = html5parse(raw)
+        scripts = root.xpath('//script[@id="__NEXT_DATA__"]')
+        if not scripts:
+            return raw
+        data  = json.loads(scripts[0].text)['props']['pageProps']['data']
+        title = data.get('headline', '')
+        sub   = data.get('subhead', '')
+        tag   = (data.get('primaryTag') or {}).get('name', '')
+        by    = data.get('byline', '')
+        img   = data.get('image', {})
+        body  = data.get('body', '')
+        img_html = ''
+        if img and img.get('imageUrl'):
+            img_html = '<figure><img src="{}"><figcaption>{}</figcaption></figure>'.format(
+                img['imageUrl'], data.get('fullCaption', ''))
+        return (
+            '<html><body>'
+            + ('<p class="label">{}</p>'.format(tag) if tag else '')
+            + '<h1>{}</h1>'.format(title)
+            + ('<p class="desc">{}</p>'.format(sub) if sub else '')
+            + img_html
+            + ('<p class="byline">{}</p>'.format(by) if by else '')
+            + body + '</body></html>'
+        )
+    except Exception:
+        return raw
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# THE TIMES  ──  archive fallback for paywall bypass (unchanged from v2)
+# ─────────────────────────────────────────────────────────────────────────────
+def _times_bypass(raw, url, index_to_soup_fn):
+    ACCESS = '"userState":{"isLoggedIn":false,"isMetered":false,"hasAccess":true}'
+    if ACCESS in raw or 'comment/cartoons' in url:
+        return raw
+    dom = random.choice(ARCHIVE_DOMS)
+    try:
+        from calibre.ebooks.BeautifulSoup import BeautifulSoup
+        ar_soup = index_to_soup_fn('https://archive.' + dom + '/latest/' + url)
+        archive = BeautifulSoup(str(ar_soup))
+        if archive.find('div', attrs={'id': 'top'}):
+            content = archive.find('article', attrs={'id': False})
+            orig    = BeautifulSoup(raw)
+            slot    = orig.find(class_=lambda c: c and c.startswith('responsive__ArticleContent-'))
+            if slot and content:
+                slot.clear()
+                slot.append(content)
+                return str(orig)
+    except Exception:
+        pass
+    return raw
+
+
+# =============================================================================
+# MAIN RECIPE CLASS
+# =============================================================================
+class GlobalDailyBrief(BasicNewsRecipe):
+
+    # ── Identity ──────────────────────────────────────────────────────────────
+    title            = 'The Global Daily Brief'
+    __author__       = 'Custom'
+    description      = (
+        'Comprehensive daily global intelligence briefing — 50+ sources, '
+        '7 sections, ~165 articles. v3.0'
+    )
+    language         = 'en'
+    encoding         = 'utf-8'
+    publication_type = 'newspaper'
+
+    # ── Timing & scheduling ───────────────────────────────────────────────────
+    oldest_article        = 1.0    # CHANGED: exact 24h window (was 1.2)
+    max_articles_per_feed = 200
+    simultaneous_downloads = 6     # CHANGED: was 2; RSS handles 6 fine
+    delay                  = 1
+
+    # ── Image quality ─────────────────────────────────────────────────────────
+    auto_cleanup                  = False
+    no_stylesheets                = True
+    use_embedded_content          = False
+    remove_javascript             = True
+    compress_news_images          = True
+    compress_news_images_max_size = 64
+    scale_news_images_to_device   = True
+    scale_news_images             = (900, 700)
+
+    # ── Deduplication ─────────────────────────────────────────────────────────
+    ignore_duplicate_articles = {'url', 'title'}
+    remove_empty_feeds        = True
+    resolve_internal_links    = True
+
+    # ── Attribute cleaning ─────────────────────────────────────────────────────
+    # CRITICAL: data-src / srcset intentionally ABSENT — preprocess_html rescues them
+    remove_attributes = [
+        'style', 'onclick', 'onload', 'onmouseover', 'onmouseout',
+        'align', 'border', 'cellpadding', 'cellspacing', 'lang',
+        'height', 'width',
+    ]
+
+    remove_tags = [
+        dict(name=['button', 'nav', 'footer', 'form', 'noscript',
+                   'iframe', 'svg', 'template', 'amp-ad', 'amp-analytics']),
+        # IMPROVED: catch both class-based and id-based related / sponsored blocks
+        dict(attrs={'class': lambda c: c and any(x in ' '.join(c) for x in [
+            'advert', 'ad-slot', ' ads ', 'sponsor', 'cookie', 'newsletter',
+            'social-share', 'share-', 'promo', 'popup', 'banner',
+            'taboola', 'outbrain', 'related-story', 'also-read',
+            'more-stories', 'subscription', 'paywall', 'inline-related',
+            'article-recommended', 'next-article', 'read-next', 'read-more',
+            'you-may-like', 'trending', 'most-popular', 'recirc',
+        ])}),
+        dict(attrs={'id': lambda i: i and any(x in i.lower() for x in [
+            'advert', 'cookie', 'newsletter', 'sidebar', 'social',
+            'related', 'comment', 'taboola', 'outbrain', 'recirc',
+            'recommended', 'trending',
+        ])}),
+        # Explicit aside/related suppression (BBC, Guardian, Independent)
+        dict(name='aside'),
+        dict(attrs={'data-component': [
+            'ad-slot', 'tags', 'links-block', 'metadata-block',
+            'topic-list', 'share-buttons', 'byline-block',
+        ]}),
+        dict(attrs={'data-testid': [
+            'inline-newsletter-signup', 'more-in', 'related-content',
+            'recirc', 'taboola-below-article',
+        ]}),
+    ]
+
+    # ── Typography & dark mode ─────────────────────────────────────────────────
+    extra_css = """
+        /* ── Light mode defaults ── */
+        body {
+            font-family: Georgia, "Times New Roman", serif;
+            font-size: 1em; line-height: 1.7;
+            color: #1a1a1a; background: #ffffff;
+            max-width: 40em; margin: 0 auto; padding: 0 0.75em 2em;
+        }
+        /* Article meta bar (source badge + read time) */
+        .art-meta {
+            display: flex; align-items: center; gap: 8px;
+            padding: 6px 0 10px; margin-bottom: 4px;
+            border-bottom: 0.5px solid #e0e0e0;
+        }
+        .source-badge {
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 0.70em; font-weight: 700;
+            color: #555; background: #f4f4f4;
+            border: 0.5px solid #d0d0d0;
+            padding: 2px 7px; border-radius: 3px;
+            letter-spacing: 0.02em; text-transform: uppercase;
+        }
+        .read-time {
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 0.72em; color: #888;
+        }
+        /* Section label above headline */
+        .label {
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 0.70em; font-weight: 700; color: #b00020;
+            text-transform: uppercase; letter-spacing: 0.08em;
+            display: block; margin-bottom: 4px;
+        }
+        /* Headlines */
+        h1 {
+            font-size: 1.55em; line-height: 1.18; font-weight: 700;
+            margin: 0 0 0.25em; letter-spacing: -0.01em;
+        }
+        h2.desc, .desc {
+            font-size: 1.05em; font-weight: 400; font-style: italic;
+            color: #444; margin: 0 0 0.6em; line-height: 1.4;
+        }
+        h4 { font-size: 1.05em; font-weight: 700; margin: 1.2em 0 0.3em; }
+        /* Bylines and dates */
+        .byline, .dateline, .byline1, p.byline1,
+        .auth, .article-byline, .author, .author-info {
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 0.80em; color: #666;
+            margin: 0.3em 0 0.8em; display: block;
+        }
+        /* Images */
+        img {
+            display: block; margin: 1.1em auto;
+            max-width: 100%; height: auto; border-radius: 2px;
+        }
+        figure { margin: 1.2em 0; }
+        figcaption, .caption, .img-cap, .wp-caption-text,
+        .article__caption, .media__footer {
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 0.75em; color: #777;
+            text-align: center; margin-top: 0.3em; font-style: italic;
+        }
+        /* Body text */
+        p { margin: 0 0 0.9em; }
+        /* Pull quotes / blockquotes */
+        blockquote {
+            border-left: 3px solid #ddd; margin: 1.2em 0;
+            padding: 0.4em 1.1em; color: #555; font-style: italic;
+        }
+        /* Abstract bullet list (Bloomberg) */
+        ul.abstract {
+            font-size: 0.92em; color: #444; margin: 0.5em 0 1em;
+            padding-left: 1.3em;
+        }
+        ul.abstract li { margin-bottom: 0.3em; }
+        /* Summary / standfirst */
+        .article__summary, .standfirst, .sub,
+        .o-topper__standfirst { font-style: italic; color: #444; }
+        /* Rules */
+        hr { border: none; border-top: 1px solid #e8e8e8; margin: 1.4em 0; }
+        /* ── Dark mode ── */
+        @media (prefers-color-scheme: dark) {
+            body { color: #e0e0e0; background: #111; }
+            .source-badge { color: #aaa; background: #222; border-color: #444; }
+            .read-time { color: #777; }
+            .label { color: #f07070; }
+            h2.desc, .desc { color: #bbb; }
+            .byline, .dateline, .auth, .byline1 { color: #999; }
+            figcaption, .caption { color: #888; }
+            blockquote { border-color: #444; color: #bbb; }
+            ul.abstract { color: #bbb; }
+            hr { border-color: #2a2a2a; }
+        }
+    """
+
+    # ── User options ───────────────────────────────────────────────────────────
+    recipe_specific_options = {
+        'days': {
+            'short': 'Articles from how many days back?',
+            'long':  '0.5 = last 12 h · 1 = last 24 h (default) · 2 = last 48 h',
+            'default': '1.0',
+        },
+        'res': {
+            'short': 'Image width in pixels',
+            'long':  '400 (small), 600 (default), 800, 1000 (tablet)',
+            'default': '600',
+        },
+    }
+
+    def __init__(self, *args, **kwargs):
+        BasicNewsRecipe.__init__(self, *args, **kwargs)
+        d = self.recipe_specific_options.get('days')
+        if d and isinstance(d, str):
+            self.oldest_article = float(d)
+        r = self.recipe_specific_options.get('res')
+        self._img_width = r if (r and isinstance(r, str)) else '600'
+        # Bloomberg global article counter — capped across all sections
+        self._bloomberg_total = 0
+        self._bloomberg_cap   = 8
+        # TIME magazine: prebuilt article HTML cache (url → html)
+        self._time_html_map   = {}
+        # FT: cache RSS descriptions for paywall fallback (url → description)
+        self._ft_desc_cache   = {}
+        # Digest mode: RSS summary cache (clean_url → article dict)
+        self._desc_cache      = {}
+
+    # ── Section article caps ───────────────────────────────────────────────────
+    _SECTION_CAPS = {
+        'I. Top Global Headlines'            :   6,
+        'II. Regional: Americas'             :   5,
+        'II. Regional: Europe'               :   4,
+        'II. Regional: Asia'                 :   4,
+        'II. Regional: Middle East & Africa' :   3,
+        'III. Finance: US Markets'           :   4,
+        'III. Finance: Europe Markets'       :   3,
+        'III. Finance: Asia Markets'         :   3,
+        'III. Finance: Emerging Markets'     :   2,
+        'III. Finance: Corporate & Industry' :   2,
+        'III. Finance: Policy & Central Banks':  2,
+        'III. Finance: Energy & Commodities' :   2,
+        'III. Finance: Deep Analysis'        :   3,
+        'III. Finance: Professional & Acctg' :   2,
+        'IV. Technology & AI'               :   6,
+        'V. Science & Space'                :   3,
+        'VI. Sports'                        :   3,
+        'VII. Culture'                      :   3,
+    }
+
+    # ── Feed definitions ───────────────────────────────────────────────────────
+    _SECTION_FEEDS = OrderedDict([
+        ('I. Top Global Headlines', [
+            ('BBC Top Stories',
+             'https://feeds.bbci.co.uk/news/rss.xml', 4),
+            ('Al Jazeera',
+             'http://www.aljazeera.com/xml/rss/all.xml', 4),
+            ('Reuters World (API)',
+             'REUTERS_API:World', 5),
+            ('CNN Top Stories',
+             'http://rss.cnn.com/rss/cnn_topstories.rss', 4),
+            ('Guardian World',
+             'https://www.theguardian.com/world/rss', 4),
+            ('AP News',
+             'SCRAPE:https://apnews.com', 4),
+            ('DW World',
+             'http://rss.dw.de/rdf/rss-en-world', 3),
+            # Economist Espresso: daily world brief (official Calibre recipe)
+            # Uses common_english_word_ua — partial JS rendering supported
+            ('Economist Espresso',
+             'ECONOMIST_ESPRESSO:', 3),
+        ]),
+        ('II. Regional: Americas', [
+            ('CNN US',           'http://rss.cnn.com/rss/cnn_us.rss', 6),
+            ('CNN Politics',     'http://rss.cnn.com/rss/cnn_allpolitics.rss', 5),
+            ('WaPo Politics',    'http://feeds.washingtonpost.com/rss/politics', 5),
+            ('WaPo National',    'http://feeds.washingtonpost.com/rss/national', 4),
+            ('WaPo World',       'http://feeds.washingtonpost.com/rss/world', 4),
+            ('Guardian US',      'https://www.theguardian.com/us-news/rss', 4),
+            ('NYT:',             'NYT:', 6),
+            ('Fox News National','http://feeds.foxnews.com/foxnews/national', 4),
+            ('Fox News World',   'http://feeds.foxnews.com/foxnews/world', 4),
+            ('MSNBC Latest',     'https://feeds.nbcnews.com/msnbc/public/news', 4),
+            ('MSNBC World',      'https://feeds.nbcnews.com/nbcnews/public/world', 4),
+            ('NY Post US',       'https://nypost.com/us-news/feed/', 4),
+            ('NY Post Politics', 'https://nypost.com/politics/feed/', 3),
+            ('Politico',         'https://rss.politico.com/politics-news.xml', 4),
+            ('VOX World Politics','https://www.vox.com/rss/world-politics/index.xml', 4),
+            ('VOX Politics',     'https://www.vox.com/rss/politics/index.xml', 3),
+            # Business Insider: direct RSS (FeedBurner dead since 2022)
+            ('Business Insider', 'https://www.businessinsider.com/rss', 3),
+        ]),
+        ('II. Regional: Europe', [
+            ('BBC UK',          'https://feeds.bbci.co.uk/news/uk/rss.xml', 6),
+            ('BBC UK Politics', 'https://feeds.bbci.co.uk/news/politics/rss.xml', 5),
+            ('Guardian UK',     'https://www.theguardian.com/uk/rss', 5),
+            ('The Independent UK','http://www.independent.co.uk/news/uk/rss', 4),
+            ('The Independent World','http://www.independent.co.uk/news/world/rss', 4),
+            ('The Times',       'SCRAPE_TIMES:', 5),
+            ('DW Europe',       'http://rss.dw.de/rdf/rss-en-eu', 4),
+            ('DW Germany',      'http://rss.dw.de/rdf/rss-en-ger', 3),
+            ('Euronews',        'https://www.euronews.com/rss?format=mrss&level=theme&name=news', 4),
+            ('France 24',       'https://www.france24.com/en/rss', 4),
+            ('RT World',        'https://www.rt.com/rss/news/', 4),
+        ]),
+        ('II. Regional: Asia', [
+            ('The Hindu India',  'https://www.thehindu.com/news/national/feeder/default.rss', 6),
+            ('The Hindu World',  'https://www.thehindu.com/news/international/feeder/default.rss', 4),
+            ('HT India',         'https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml', 5),
+            ('HT World',         'https://www.hindustantimes.com/feeds/rss/world-news/rssfeed.xml', 4),
+            ('Indian Express India','https://indianexpress.com/section/india/feed', 5),
+            ('Indian Express World','http://indianexpress.com/section/world/feed', 4),
+            ('IE Explained',     'https://indianexpress.com/section/explained/feed', 3),
+            ('Times of India India','http://timesofindia.indiatimes.com/rssfeeds/-2128936835.cms', 4),
+            ('Times of India World','http://timesofindia.indiatimes.com/rssfeeds/296589292.cms', 3),
+            ('Firstpost India',  'https://www.firstpost.com/rss/india.xml', 4),
+            ('Firstpost Politics','https://www.firstpost.com/rss/politics.xml', 3),
+            ('Nikkei Asia',      'https://asia.nikkei.com/rss/feed/nar', 5),
+            ('CNA',              'https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6511', 4),
+            ('SCMP',             'https://www.scmp.com/rss/91/feed', 4),
+            ('DW Asia',          'http://rss.dw.de/rdf/rss-en-asia', 3),
+            ('The Print',        'SCRAPE:https://theprint.in/', 4),
+        ]),
+        ('II. Regional: Middle East & Africa', [
+            ('Al Jazeera',       'http://www.aljazeera.com/xml/rss/all.xml', 8),
+            ('BBC Africa',       'https://feeds.bbci.co.uk/news/world/africa/rss.xml', 6),
+            ('BBC Middle East',  'https://feeds.bbci.co.uk/news/world/middle_east/rss.xml', 6),
+            ('Times of Israel',  'https://www.timesofisrael.com/feed/', 4),
+            ('AllAfrica',        'https://allafrica.com/tools/headlines/rdf/latest/headlines.rdf', 4),
+            ('Reuters ME (API)', 'REUTERS_API:Middle East', 4),
+        ]),
+        ('III. Finance: US Markets', [
+            ('Bloomberg (direct)','BLOOMBERG_DIRECT:top-stories,markets', 8),
+            ('CNN Money',         'http://rss.cnn.com/rss/money_latest.rss', 5),
+            ('CNBC Top News',     'https://www.cnbc.com/id/100003114/device/rss/rss.html', 5),
+            ('CNBC Markets',      'https://www.cnbc.com/id/10000664/device/rss/rss.html', 4),
+            ('MarketWatch',       'https://feeds.marketwatch.com/marketwatch/topstories/', 4),
+            ('VOX Business',      'https://www.vox.com/rss/business-and-finance/index.xml', 3),
+            ('Yahoo Finance',     'http://rss.news.yahoo.com/rss/topstories', 3),
+        ]),
+        ('III. Finance: Europe Markets', [
+            ('FT Markets',        'https://www.ft.com/markets?format=rss', 6),
+            ('FT FirstFT',        'https://www.ft.com/firstft?format=rss', 4),
+            ('FT Companies',      'https://www.ft.com/companies?format=rss', 4),
+            ('Reuters Business',  'REUTERS_API:Business', 5),
+            ('DW Business',       'http://rss.dw.de/rdf/rss-en-bus', 3),
+        ]),
+        ('III. Finance: Asia Markets', [
+            ('Economic Times Markets','http://economictimes.indiatimes.com/Markets/markets/rssfeeds/1977021501.cms', 6),
+            ('ET Top Stories',    'http://economictimes.indiatimes.com/rssfeedstopstories.cms', 4),
+            ('Live Mint Markets', 'https://www.livemint.com/rss/markets', 5),
+            ('Live Mint Economy', 'https://www.livemint.com/rss/economy', 4),
+            ('BS Markets',        'https://www.business-standard.com/rss/markets-106.rss', 4),
+            ('Nikkei Asia',       'https://asia.nikkei.com/rss/feed/nar', 4),
+            ('Bloomberg Asia',    'BLOOMBERG_DIRECT:economics', 3),
+        ]),
+        ('III. Finance: Emerging Markets', [
+            ('Live Mint Companies','https://www.livemint.com/rss/companies', 4),
+            ('BS Companies',      'https://www.business-standard.com/rss/companies-101.rss', 4),
+            ('Firstpost Business','https://www.firstpost.com/rss/business.xml', 3),
+            ('ET NRI',            'http://economictimes.indiatimes.com/rssfeeds/7771250.cms', 3),
+            ('FT Emerging',       'https://www.ft.com/emerging-markets?format=rss', 4),
+        ]),
+        ('III. Finance: Corporate & Industry', [
+            ('FT Companies',      'https://www.ft.com/companies?format=rss', 5),
+            ('ET Companies',      'http://economictimes.indiatimes.com/News/rssfeeds/1715249553.cms', 4),
+            ('Live Mint Industry','https://www.livemint.com/rss/industry', 4),
+            ('BS Industries',     'https://www.business-standard.com/rss/industry-217.rss', 3),
+            ('WSJ:',              'WSJ:', 4),
+            ('Bloomberg Corp',    'BLOOMBERG_DIRECT:industries', 3),
+        ]),
+        ('III. Finance: Policy & Central Banks', [
+            ('FT Economics',      'https://www.ft.com/economics?format=rss', 5),
+            ('FT Opinion',        'https://www.ft.com/opinion?format=rss', 4),
+            ('ET Opinion',        'http://economictimes.indiatimes.com/opinion/opinionshome/rssfeeds/897228639.cms', 3),
+            ('Live Mint Money',   'https://www.livemint.com/rss/money', 3),
+            ('VOX Policy',        'https://www.vox.com/rss/policy/index.xml', 3),
+            ('Politico Finance',  'https://rss.politico.com/economy.xml', 3),
+        ]),
+        ('III. Finance: Energy & Commodities', [
+            ('Reuters Commodities','REUTERS_API:Commodities', 5),
+            ('Bloomberg Energy',  'BLOOMBERG_DIRECT:energy', 4),
+            ('BBC Business',      'https://feeds.bbci.co.uk/news/business/rss.xml', 4),
+            ('VOX Energy',        'https://www.vox.com/rss/energy/index.xml', 3),
+            ('RT Business',       'https://www.rt.com/rss/business/', 3),
+        ]),
+        ('III. Finance: Deep Analysis', [
+            ('The Economist',     'ECONOMIST:', 5),
+            ('Bloomberg Wealth',  'BLOOMBERG_DIRECT:wealth', 3),
+            ('VOX Explainers',    'https://www.vox.com/rss/explainers/index.xml', 3),
+            ('HBR:',              'HBR:', 3),
+            ('RT Opinion',        'https://www.rt.com/rss/op-ed/', 2),
+        ]),
+        ('III. Finance: Professional & Acctg', [
+            ('Journal of Accountancy','JOFACCT:', 4),
+            ('Economia / ICAEW', 'https://www.icaew.com/rss/', 3),
+            ('ET Personal Finance','http://economictimes.indiatimes.com/rssfeeds/837555174.cms', 3),
+            ('Live Mint Insurance','https://www.livemint.com/rss/insurance', 2),
+            ('BS Opinion',        'https://www.business-standard.com/rss/opinion-105.rss', 2),
+        ]),
+        ('IV. Technology & AI', [
+            ('Ars Technica',      'https://feeds.arstechnica.com/arstechnica/index', 6),
+            ('Ars Technica Lab',  'https://feeds.arstechnica.com/arstechnica/technology-lab', 4),
+            ('CNET News',         'http://www.cnet.com/rss/news/', 5),
+            ('The Verge',         'https://www.theverge.com/rss/index.xml', 5),
+            ('TechCrunch',        'https://techcrunch.com/feed/', 5),
+            ('VentureBeat AI',    'https://venturebeat.com/category/ai/feed/', 4),
+            ('VOX Technology',    'https://www.vox.com/rss/technology/index.xml', 4),
+            ('FT Technology',     'https://www.ft.com/technology?format=rss', 3),
+            ('BBC Technology',    'https://feeds.bbci.co.uk/news/technology/rss.xml', 3),
+            ('ET Infotech',       'http://economictimes.indiatimes.com/Infotech/rssfeeds/13357270.cms', 3),
+            ('Live Mint AI',      'https://www.livemint.com/rss/ai', 3),
+            ('Bloomberg Tech',    'BLOOMBERG_DIRECT:technology', 3),
+            ('MIT TR:',           'MIT_TR:', 3),
+            ('Wired Top Stories', 'https://www.wired.com/feed/rss', 4),
+            ('Wired Business',   'https://www.wired.com/feed/category/business/latest/rss', 2),
+            ('Wired Science',    'https://www.wired.com/feed/category/science/latest/rss', 2),
+            ('Wired Security',   'https://www.wired.com/feed/category/security/latest/rss', 2),
+        ]),
+        ('V. Science & Space', [
+            ('NASA Breaking',     'https://www.nasa.gov/rss/dyn/breaking_news.rss', 4),
+            ('NASA Solar System', 'https://www.nasa.gov/rss/dyn/solar_system.rss', 3),
+            ('NASA Earth',        'https://www.nasa.gov/rss/dyn/earth.rss', 2),
+            ('APOD',              'http://apod.nasa.gov/apod.rss', 2),
+            ('BBC Science',       'https://feeds.bbci.co.uk/news/science_and_environment/rss.xml', 4),
+            ('CNN Science',       'http://rss.cnn.com/rss/cnn_space.rss', 4),
+            ('New Scientist',     'https://www.newscientist.com/feed/home/', 4),
+            ('Scientific American','https://www.scientificamerican.com/platform/syndication/rss/', 3),
+            ('Nature News',       'https://www.nature.com/nature.rss', 3),
+            ('Yahoo Science',     'http://rss.news.yahoo.com/rss/science', 3),
+            ('Guardian Science',  'https://www.theguardian.com/science/rss', 3),
+            ('NatGeo:',           'NATGEO:', 3),
+        ]),
+        ('VI. Sports', [
+            ('ESPN Top',          'https://www.espn.com/espn/rss/news', 5),
+            ('ESPN NFL',          'https://www.espn.com/espn/rss/nfl/news', 3),
+            ('ESPN NBA',          'https://www.espn.com/espn/rss/nba/news', 3),
+            ('ESPN Soccer',       'https://www.espn.com/espn/rss/soccer/news', 3),
+            ('BBC Sport',         'http://newsrss.bbc.co.uk/rss/sportonline_uk_edition/front_page/rss.xml', 5),
+            ('BBC Football',      'http://newsrss.bbc.co.uk/rss/sportonline_uk_edition/football/rss.xml', 4),
+            ('BBC Cricket',       'http://newsrss.bbc.co.uk/rss/sportonline_uk_edition/cricket/rss.xml', 3),
+            ('Guardian Sport',    'https://www.theguardian.com/sport/rss', 4),
+            ('HT Sports',         'https://www.hindustantimes.com/feeds/rss/sports/rssfeed.xml', 3),
+            ('TOI Sports',        'http://timesofindia.indiatimes.com/rssfeeds/4719148.cms', 3),
+            ('TOI Cricket',       'http://timesofindia.indiatimes.com/rssfeeds/4719161.cms', 3),
+        ]),
+        ('VII. Culture', [
+            ('TIME Magazine',     'TIME_MAG:', 4),
+            ('TMZ',               'http://www.tmz.com/rss.xml', 4),
+            ('BBC Entertainment', 'https://feeds.bbci.co.uk/news/entertainment_and_arts/rss.xml', 4),
+            ('CNN Entertainment', 'http://rss.cnn.com/rss/cnn_showbiz.rss', 3),
+            ('Guardian Culture',  'https://www.theguardian.com/culture/rss', 4),
+            ('The Atlantic',      'https://www.theatlantic.com/feed/all/', 3),
+            ('VOX Culture',       'https://www.vox.com/rss/culture/index.xml', 3),
+            ('The Hindu Life',    'https://www.thehindu.com/life-and-style/feeder/default.rss', 3),
+            ('RT Culture',        'https://www.rt.com/rss/pop-culture/', 2),
+            ('DW Culture',        'http://rss.dw.de/rdf/rss-en-cul', 2),
+            ('NY Post Ents',      'https://nypost.com/entertainment/feed/', 2),
+            ("Reader's Digest",   'http://www.rd.com/true-stories/feed', 2),
+        ]),
+    ])
+
+    # ── Cover ─────────────────────────────────────────────────────────────────
+    # No cover image — user manages this manually via Calibre preferences.
+    def get_cover_url(self):
+        return None
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # PARSE INDEX
+    # ─────────────────────────────────────────────────────────────────────────
+    def parse_index(self):
+        import feedparser
+        feedparser.USER_AGENT = COMMON_UA
+
+        all_feeds   = []
+        seen_urls   = set()
+        seen_keys   = set()
+        now         = datetime.now(UTC)
+        cutoff      = now - timedelta(days=self.oldest_article)
+        self._bloomberg_total = 0
+
+        def _norm(t):
+            return re.sub(r'\W+', '', (t or '').lower())[:40]
+
+        def _accept(art):
+            url   = art.get('url', '').split('?')[0].rstrip('/')
+            title = (art.get('title') or '').strip()
+            # Normalise description — None causes _fingerprint crash
+            if art.get('description') is None:
+                art['description'] = ''
+            if not url or not title or len(title) < 8:
+                return False
+            if url in seen_urls:
+                return False
+            key = _norm(title)
+            if key in seen_keys:
+                return False
+            seen_urls.add(url)
+            seen_keys.add(key)
+            return True
+
+        for section_name, feed_list in self._SECTION_FEEDS.items():
+            cap     = self._SECTION_CAPS.get(section_name, 20)
+            raw_all = []
+
+            for label, spec, per_feed in feed_list:
+                if len(raw_all) >= cap * 3:   # gather 3× before dedup+cap
+                    break
+                fetched = []
+                try:
+                    if spec.startswith('REUTERS_API:'):
+                        wanted  = [s.strip() for s in spec.split(':', 1)[1].split(',')]
+                        fetched = self._reuters_index(wanted, per_feed * 2)
+                    elif spec.startswith('BLOOMBERG_DIRECT:'):
+                        if self._bloomberg_total < self._bloomberg_cap:
+                            slugs   = [s.strip() for s in spec.split(':', 1)[1].split(',')]
+                            remain  = self._bloomberg_cap - self._bloomberg_total
+                            fetched = self._bloomberg_direct(slugs, min(per_feed, remain))
+                            self._bloomberg_total += len(fetched)
+                    elif spec.startswith('SCRAPE:'):
+                        fetched = self._scrape(spec.split(':', 1)[1], per_feed * 2)
+                    elif spec == 'ECONOMIST:':
+                        fetched = self._economist_index(per_feed * 2)
+                    elif spec == 'ECONOMIST_ESPRESSO:':
+                        fetched = self._economist_espresso_index(per_feed)
+                    elif spec == 'NYT:':
+                        fetched = self._nyt_index(per_feed * 2)
+                        # Mark NYT articles so preprocess_raw_html uses
+                        # __NEXT_DATA__ instead of the failing live module
+                        for _a in fetched:
+                            _a['_nyt'] = True
+                    elif spec == 'WSJ:':
+                        fetched = self._wsj_index(per_feed * 2)
+                    elif spec == 'SCRAPE_TIMES:':
+                        fetched = self._times_index(per_feed * 2)
+                    elif spec in ('HBR:', 'JOFACCT:', 'ECONOMIA:',
+                                  'MIT_TR:', 'WIRED_MAG:', 'TIME_MAG:', 'NATGEO:'):
+                        fetched = self._magazine(spec.rstrip(':'), per_feed * 2)
+                    else:
+                        d = feedparser.parse(spec)
+                        if d.bozo and not d.entries:
+                            self.log('  ⚠ Feed failed [{}]'.format(label))
+                            continue
+                        for e in d.entries:
+                            pub = e.get('published_parsed') or e.get('updated_parsed')
+                            if pub:
+                                pub_dt = datetime(*pub[:6], tzinfo=UTC)
+                                if pub_dt < cutoff:
+                                    continue
+                            rt   = _reading_time(entry=e)
+                            desc = (e.get('summary') or '')[:500]
+                            art_url   = e.get('link', '')
+                            art_title = (e.get('title') or '').strip()
+                            # Skip junk puzzle/game articles
+                            if _is_junk_article(art_title):
+                                continue
+                            # Skip Al Jazeera video/newsfeed segments
+                            # (no article body — only a one-line video caption)
+                            if ('aljazeera.com/video/newsfeed' in art_url or
+                                    'aljazeera.com/program/' in art_url):
+                                continue
+                            # Skip BBC Sport live match tickers
+                            # (/sport/.../live pages are running commentary, not articles)
+                            if ('bbc.co.uk/sport' in art_url and
+                                    art_url.rstrip('/').endswith('/live')):
+                                continue
+                            # Skip FT live-blogs and series landing pages
+                            if 'ft.com' in art_url and any(p in art_url for p in (
+                                    '/as-it-happened', '/live-blog',
+                                    '/the-orban-system', '/series/')):
+                                continue
+                            # Skip CNET non-news articles — only accept strict /news/ path
+                            # /roadshow/news/ and /tech/, /home/, /deals/ all fail extraction
+                            if 'cnet.com' in art_url:
+                                from urllib.parse import urlparse as _up
+                                _path = _up(art_url).path
+                                if not _path.startswith('/news/'):
+                                    continue
+                            if 'ft.com' in art_url and desc:
+                                self._ft_desc_cache[art_url.split('?')[0]] = desc
+                            fetched.append({
+                                'title':       art_title,
+                                'url':         art_url,
+                                'description': desc[:300],
+                                'read_time':   rt,
+                                'source':      label,
+                            })
+                except Exception as err:
+                    self.log('  ⚠ [{}] {}'.format(label, err))
+                raw_all.extend(fetched)
+
+            # Semantic dedup within section
+                    # Normalise all descriptions before dedup — None causes crash
+            for _a in raw_all:
+                if _a.get('description') is None:
+                    _a['description'] = ''
+                if _a.get('title') is None:
+                    _a['title'] = ''
+            deduped = semantic_dedup(raw_all)
+            section_articles = []
+            for art in deduped:
+                if len(section_articles) >= cap:
+                    break
+                if _accept(art):
+                    section_articles.append(art)
+                    self._desc_cache[art['url'].split('?')[0].rstrip('/')] = art
+
+            if section_articles:
+                all_feeds.append((section_name, section_articles))
+                self.log('✓ {} → {} articles'.format(section_name, len(section_articles)))
+
+        total = sum(len(arts) for _, arts in all_feeds)
+        self.log('=== Total: {} articles across {} sections ==='.format(
+            total, len(all_feeds)))
+        return all_feeds
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # INDEX PARSERS
+    # ─────────────────────────────────────────────────────────────────────────
+    def _reuters_index(self, wanted, limit=20):
+        base  = 'https://www.reuters.com'
+        now   = datetime.now(UTC)
+        arts  = []
+        try:
+            br = calibre_browser(user_agent=REUTERS_UA)
+            br.addheaders += [('cookie', 'reuters-geo={"country":"-"; "region":"-"}=')]
+            menu = json.loads(br.open(base + '/mobile/api/v1/menu/?outputType=json').read())
+            secs = []
+            for s in menu[0]['data']['hierarchy']['children']:
+                if s.get('type') == 'section':
+                    name = s['name']
+                    if not wanted or any(w.lower() in name.lower() for w in wanted):
+                        secs.append((name, s['id']))
+            for _, link in secs:
+                try:
+                    data = json.loads(
+                        br.open(base + '/mobile/v1' + link + '?outputType=json').read())
+                except Exception:
+                    continue
+                for x in data:
+                    if not isinstance(x, dict):
+                        continue
+                    for story in x.get('data', {}).get('stories', []):
+                        dt_str = story.get('display_time', '')
+                        if dt_str:
+                            try:
+                                dt = datetime.fromisoformat(dt_str[:-1]).replace(tzinfo=UTC)
+                                if (now - dt).days > self.oldest_article:
+                                    continue
+                            except Exception:
+                                pass
+                        url = base + story.get('url', '')
+                        rm  = story.get('read_time_minutes', 0) or story.get('read_minutes', 0)
+                        arts.append({
+                            'title':       story.get('title') or '',
+                            'url':         url,
+                            'description': story.get('description') or '',
+                            'read_time':   '{} min read'.format(rm) if rm else '',
+                            'source':      'Reuters',
+                        })
+                        if len(arts) >= limit:
+                            return arts
+        except Exception as e:
+            self.log('Reuters index error: {}'.format(e))
+        return arts
+
+    def _bloomberg_direct(self, slugs, limit=8):
+        """
+        Bloomberg CDN API fetch.
+        Tries multiple endpoint patterns since Bloomberg periodically rotates
+        the section slug scheme on their mobile CDN:
+          v1/sections/{slug}           (original, now returning 404 for some)
+          v2/sections/{slug}           (newer variant)
+          v1/home                      (top-level home feed fallback)
+          v1/navigation/.../search-v2  (navigation tree with all current slugs)
+        Falls back gracefully to RSS if all CDN endpoints fail.
+        """
+        INX = 'https://cdn-mobapi.bloomberg.com'
+        now  = datetime.now(UTC)
+        arts = []
+        seen = set()
+
+        # Try to discover working section URLs from the navigation API first
+        # This self-heals when Bloomberg rotates slugs
+        nav_slug_map = {}
+        try:
+            nav_raw  = self.index_to_soup(
+                INX + '/wssmobile/v1/navigation/bloomberg_app/search-v2', raw=True)
+            nav_data = json.loads(nav_raw)
+            for grp in nav_data.get('searchNav', []):
+                for item in grp.get('items', []):
+                    name = item.get('title', '').lower()
+                    href = (item.get('links') or {}).get('self', {}).get('href', '')
+                    if href:
+                        nav_slug_map[name] = href
+        except Exception:
+            pass
+
+        def _extract_stories(raw_bytes):
+            """Parse stories from a section API response."""
+            found = []
+            try:
+                data = json.loads(raw_bytes)
+                # Handle both flat {modules:[]} and nested {data:{modules:[]}}
+                mods = (data.get('modules')
+                        or data.get('data', {}).get('modules')
+                        or [])
+                for mod in mods:
+                    for story in mod.get('stories', []):
+                        if story.get('type') not in {'article', 'interactive'}:
+                            continue
+                        pub_ts = story.get('published', 0)
+                        try:
+                            dt = datetime.fromtimestamp(pub_ts + time.timezone, tz=UTC)
+                            if (now - dt).total_seconds() > self.oldest_article * 86400:
+                                continue
+                        except Exception:
+                            pass
+                        long_url = story.get('longURL', '')
+                        if not long_url or long_url in seen:
+                            continue
+                        seen.add(long_url)
+                        packed = _bloomberg_pack_meta(story)
+                        found.append({
+                            'title':       story.get('title', '') or '',
+                            'url':         long_url,
+                            'description': packed,
+                            'source':      'Bloomberg',
+                            'read_time':   '',
+                        })
+            except Exception:
+                pass
+            return found
+
+        for slug in slugs:
+            if len(arts) >= limit:
+                break
+
+            # Build list of URLs to try, in priority order
+            candidates = []
+
+            # 1. Navigation API discovered URL (most reliable — current)
+            slug_lower = slug.lower()
+            for nav_name, nav_href in nav_slug_map.items():
+                if slug_lower in nav_name:
+                    candidates.append(INX + nav_href)
+                    break
+
+            # 2. v1 section endpoint (original)
+            candidates.append(INX + '/wssmobile/v1/sections/' + slug)
+            # 3. v2 section endpoint
+            candidates.append(INX + '/wssmobile/v2/sections/' + slug)
+            # 4. Home feed as universal fallback (only for first slug)
+            if slug == slugs[0]:
+                candidates.append(INX + '/wssmobile/v1/home')
+
+            fetched_ok = False
+            for url in candidates:
+                try:
+                    raw = self.index_to_soup(url, raw=True)
+                    stories = _extract_stories(raw)
+                    if stories:
+                        arts.extend(stories[:limit - len(arts)])
+                        fetched_ok = True
+                        break
+                except Exception as e:
+                    self.log('Bloomberg [{}] {}: {}'.format(
+                        slug, url.split('/')[-1], e))
+
+            if not fetched_ok:
+                self.log('Bloomberg: all endpoints failed for slug "{}"'.format(slug))
+
+        return arts[:limit]
+
+    def _scrape(self, url, limit=20):
+        arts = []
+        try:
+            soup   = self.index_to_soup(url)
+            domain = re.search(r'https?://([^/]+)', url).group(1)
+            base   = 'https://' + domain
+            slug   = url.replace(base, '').lstrip('/')
+            seen   = set()
+            for a in soup.findAll('a', href=True):
+                href  = a['href']
+                if not href.startswith('http'):
+                    href = base + '/' + href.lstrip('/')
+                href  = href.split('?')[0]
+                if href in seen or href in {url, base, base + '/'}:
+                    continue
+                if slug and '/' + slug not in href and href == base:
+                    continue
+                title = self.tag_to_string(a).strip()
+                if len(title) < 20:
+                    continue
+                seen.add(href)
+                arts.append({'title': title, 'url': href, 'description': '', 'source': domain})
+                if len(arts) >= limit:
+                    break
+        except Exception as e:
+            self.log('Scrape [{}]: {}'.format(url, e))
+        return arts
+
+    def _economist_get_article(self, url):
+        """Fetch full Economist article via Android GraphQL API (no paywall)."""
+        q = {
+            'operationName': 'ArticleDeeplinkQuery',
+            'variables':     '{{"ref":"{}"}}'.format(url),
+            'query':         'query ArticleDeeplinkQuery($ref: String!, $includeRelatedArticles: Boolean = true) { findArticleByUrl(url: $ref) { __typename ...ArticleDataFragment } } fragment ContentIdentityFragment on ContentIdentity { articleType forceAppWebView leadMediaType } fragment ImageTeaserFragment on ImageComponent { altText height imageType source url width } fragment AnnotatedTextFragment on AnnotatedText { text textJson annotations { type length index attributes { name value } } } fragment ImageComponentFragment on ImageComponent { altText caption { __typename ...AnnotatedTextFragment } credit height imageType mode source url width } fragment BlockQuoteComponentFragment on BlockQuoteComponent { text textJson annotations { type length index attributes { name value } } } fragment BookInfoComponentFragment on BookInfoComponent { text textJson annotations { type length index attributes { name value } } } fragment ParagraphComponentFragment on ParagraphComponent { text textJson annotations { type length index attributes { name value } } } fragment PullQuoteComponentFragment on PullQuoteComponent { text textJson annotations { type length index attributes { name value } } } fragment CrossheadComponentFragment on CrossheadComponent { text } fragment UnorderedListComponentFragment on UnorderedListComponent { items { __typename ...AnnotatedTextFragment } } fragment VideoComponentFragment on VideoComponent { url title thumbnailImage } fragment InfoboxComponentFragment on InfoboxComponent { components { __typename type ...BlockQuoteComponentFragment ...BookInfoComponentFragment ...ParagraphComponentFragment ...PullQuoteComponentFragment ...CrossheadComponentFragment ...UnorderedListComponentFragment ...VideoComponentFragment } } fragment InfographicComponentFragment on InfographicComponent { url title width fallback { __typename ...ImageComponentFragment } altText height width } fragment ArticleDataFragment on Article { id url brand byline rubric headline dateline dateFirstPublished dateModified datePublished dateRevised estimatedReadTime printFlyTitle printHeadline printRubric flyTitle wordCount teaserImage { __typename type ...ImageComponentFragment } tegId leadComponent { __typename type ...ImageComponentFragment } body { __typename type ...BlockQuoteComponentFragment ...BookInfoComponentFragment ...ParagraphComponentFragment ...PullQuoteComponentFragment ...CrossheadComponentFragment ...UnorderedListComponentFragment ...InfoboxComponentFragment ...ImageComponentFragment ...VideoComponentFragment ...InfographicComponentFragment } footer { __typename type ...ParagraphComponentFragment } }',
+        }
+        gql_url = 'https://cp2-graphql-gateway.p.aws.economist.com/graphql?' + urlencode(
+            q, safe='()!', quote_via=quote)
+        return _econ_get_content(gql_url)
+
+    def _economist_index(self, limit=20):
+        """
+        Fetch current Economist weekly edition index.
+        Uses common_english_word_ua with auto-retry on UA failure.
+        """
+        arts = []
+        try:
+            from calibre.utils.random_ua import common_english_word_ua, random_common_chrome_user_agent
+            br  = calibre_browser(user_agent=common_english_word_ua())
+            raw = br.open('https://www.economist.com/weeklyedition',
+                          timeout=30).read().decode('utf-8', errors='replace')
+            from calibre.ebooks.BeautifulSoup import BeautifulSoup as _BS
+            soup   = _BS(raw)
+            script = soup.find('script', id='__NEXT_DATA__')
+            if not script:
+                self.log('Economist: __NEXT_DATA__ missing, retrying with Chrome UA')
+                time.sleep(1)
+                br2  = calibre_browser(user_agent=random_common_chrome_user_agent())
+                raw2 = br2.open('https://www.economist.com/weeklyedition',
+                                timeout=30).read().decode('utf-8', errors='replace')
+                soup   = _BS(raw2)
+                script = soup.find('script', id='__NEXT_DATA__')
+            if not script:
+                return arts
+            data    = json.loads(script.string)
+            content = _econ_safe_dict(data, 'props', 'pageProps', 'content')
+            # NOTE: Do NOT set self.timefmt here — the Economist weekly edition
+            # is always dated the preceding Friday/Saturday. Setting it would
+            # stamp the EPUB title with last week's date instead of today's.
+            # Calibre's own date (download day) is used instead.
+            secs    = (content.get('headerSections') or []) + (content.get('sections') or [])
+            for part in secs:
+                sec_name = part.get('name', '')
+                for ar in part.get('articles', []):
+                    title = ar.get('headline') or ''
+                    u     = ar.get('url') or ''
+                    if u and not u.startswith('http'):
+                        u = 'https://www.economist.com' + u
+                    desc = ar.get('rubric') or ''
+                    fly  = ar.get('flyTitle') or ''
+                    if fly and fly != sec_name:
+                        desc = fly + ' :: ' + desc
+                    if title and u:
+                        arts.append({'title': title, 'url': u,
+                                      'description': desc or '',
+                                      'source': 'The Economist'})
+                        if len(arts) >= limit:
+                            return arts
+        except Exception as e:
+            self.log('Economist index: {}'.format(e))
+        return arts
+
+    def _nyt_index(self, limit=15):
+        import feedparser
+        arts = []
+        for slug in ('world', 'us', 'politics', 'business', 'technology'):
+            try:
+                d = feedparser.parse(
+                    'https://rss.nytimes.com/services/xml/rss/nyt/{}.xml'.format(
+                        slug.capitalize()))
+                for e in d.entries[:3]:
+                    arts.append({
+                        'title':       (e.get('title') or '').strip(),
+                        'url':         e.get('link', ''),
+                        'description': e.get('summary', ''),
+                        'source':      'New York Times',
+                    })
+                    if len(arts) >= limit:
+                        return arts
+            except Exception:
+                pass
+        return arts
+
+    def _wsj_index(self, limit=20):
+        arts = []
+        try:
+            q = {
+                'operationName': 'IssueQuery',
+                'variables':     '{"publication":"WSJ","region":"US","masthead":"ITPNEXTGEN"}',
+                'extensions':    ('{"persistedQuery":{"version":1,'
+                                  '"sha256Hash":"d938226e7d1c1fff050e7d084c72179e2713dcf4'
+                                  '736d3a442c618c55b896f847"}}'),
+            }
+            url  = 'https://shared-data.dowjones.io/gateway/graphql?' + urlencode(
+                q, safe='()!', quote_via=quote)
+            raw  = self.index_to_soup(url, raw=True)
+            cat  = json.loads(raw)['data']['mobileIssuesByMasthead']
+            secs = cat[0]['sections'] if cat else []
+            for sec in secs[:8]:
+                q2 = {
+                    'operationName': 'SectionQuery',
+                    'variables':     '{{"id":"{}"}}'.format(sec['key']),
+                    'extensions':    ('{"persistedQuery":{"version":1,'
+                                      '"sha256Hash":"207fe93376f379bf223ed2734cf9313a28291293'
+                                      '366a803db923666fa6b45026"}}'),
+                }
+                s_url = 'https://shared-data.dowjones.io/gateway/graphql?' + urlencode(
+                    q2, safe='()!', quote_via=quote)
+                try:
+                    s_raw  = self.index_to_soup(s_url, raw=True)
+                    s_data = json.loads(s_raw)['data']['summaryCollectionContent']['collectionItems']
+                    for item in s_data:
+                        for ar in item.get('collectionItems', []):
+                            mobi  = (ar.get('content') or {}).get('mobileSummary', {})
+                            title = (mobi.get('headline') or {}).get('text', '')
+                            u     = (ar.get('content') or {}).get('sourceUrl', '')
+                            try:
+                                desc = mobi['description']['content']['text']
+                            except Exception:
+                                desc = ''
+                            if title and u:
+                                arts.append({'title': title, 'url': u,
+                                              'description': desc, 'source': 'WSJ'})
+                                if len(arts) >= limit:
+                                    return arts
+                    time.sleep(2)
+                except Exception:
+                    pass
+        except Exception as e:
+            self.log('WSJ index: {}'.format(e))
+        return arts
+
+    def _times_index(self, limit=20):
+        arts = []
+        try:
+            soup = self.index_to_soup('https://www.thetimes.com/')
+            main = soup.find('div', attrs={'id': 'main-container'})
+            if not main:
+                return arts
+            for a in main.findAll('a', href=True):
+                href  = a['href']
+                if not href.startswith('http'):
+                    href = 'https://www.thetimes.com' + href
+                href  = href.split('?')[0]
+                title = self.tag_to_string(a).strip()
+                if len(title) < 15:
+                    continue
+                arts.append({'title': title, 'url': href,
+                              'description': '', 'source': 'The Times'})
+                if len(arts) >= limit:
+                    break
+        except Exception as e:
+            self.log('Times index: {}'.format(e))
+        return arts
+
+
+
+    def _economist_espresso_index(self, limit=5):
+        """
+        Fetch the Economist Espresso (The World in Brief) daily briefing.
+        Based on the official Calibre Economist Espresso recipe (unkn0wn).
+        Uses random common-English-word UA as the official recipe does.
+        """
+        arts = []
+        try:
+            from calibre.utils.random_ua import common_english_word_ua
+            from calibre import browser as cal_browser
+            br = cal_browser(user_agent=common_english_word_ua())
+            raw = br.open('https://www.economist.com/the-world-in-brief',
+                          timeout=20).read().decode('utf-8', errors='replace')
+            # Extract article sections from the page
+            from calibre.ebooks.BeautifulSoup import BeautifulSoup
+            soup = BeautifulSoup(raw)
+            # Official recipe: keep_only main#content
+            main = soup.find('main', id='content')
+            if not main:
+                main = soup.find('main')
+            if not main:
+                return arts
+            # Extract individual gobbet/article sections as separate articles
+            sections = main.findAll(attrs={'class': lambda c: c and any(
+                x in ' '.join(c if isinstance(c, list) else [c])
+                for x in ['_gobbet', '_article', 'article-section']
+            )})
+            if not sections:
+                # Fallback: treat whole page as one article
+                h1 = main.find('h1')
+                title = self.tag_to_string(h1).strip() if h1 else 'The World in Brief'
+                arts.append({
+                    'title': title,
+                    'url': 'https://www.economist.com/the-world-in-brief',
+                    'description': 'Daily global briefing from The Economist',
+                    'source': 'The Economist Espresso',
+                })
+                # Cache the full page HTML for this URL
+                if not hasattr(self, '_time_html_map'):
+                    self._time_html_map = {}
+                self._time_html_map['https://www.economist.com/the-world-in-brief'] = (
+                    '<html><body>' + str(main) + '</body></html>'
+                )
+            else:
+                # Each section becomes one article entry
+                for i, sec in enumerate(sections[:limit]):
+                    h3 = sec.find(['h3', 'h2', 'h4'])
+                    title = self.tag_to_string(h3).strip() if h3 else f'Espresso Brief {i+1}'
+                    fake_url = f'https://www.economist.com/the-world-in-brief#s{i}'
+                    arts.append({
+                        'title': title,
+                        'url': fake_url,
+                        'description': 'The Economist Espresso',
+                        'source': 'The Economist Espresso',
+                    })
+                    if not hasattr(self, '_time_html_map'):
+                        self._time_html_map = {}
+                    self._time_html_map[fake_url] = (
+                        '<html><body><article>' + str(sec) + '</article></body></html>'
+                    )
+        except Exception as e:
+            self.log('Espresso index error: {}'.format(e))
+        return arts
+
+    def _joa_index(self, limit=10):
+        """
+        Full Journal of Accountancy multi-step API index.
+        Ported from the official Calibre JoA recipe (Jose Ortiz).
+        Uses the JCR content service endpoints to discover the latest issue.
+        """
+        from mechanize import Request as MechRequest
+        from contextlib import closing
+        from time import sleep
+
+        BASE = 'https://www.journalofaccountancy.com'
+        issues_url = BASE + '/issues.html'
+        arts = []
+
+        try:
+            # Step 1: Visit issues page (establishes session)
+            with closing(self.browser.open(issues_url)):
+                pass
+
+            common_headers = {
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json, text/javascript, */*; q=0.01',
+                'DNT': '1',
+                'Pragma': 'no-cache',
+                'Cache-Control': 'no-cache',
+            }
+            URL_TPL = (BASE + '/content/jofa-home/issues/jcr:content'
+                       '/main-content-section/issuelibrary.%s.service')
+
+            # Step 2: Init — get current issue path
+            init_headers = dict(common_headers, Referer=issues_url)
+            with closing(self.browser.open(
+                    MechRequest(URL_TPL % 'init', None, init_headers))) as r:
+                issue_path = json.loads(r.read())[0]['page']['path']
+
+            # Step 3: Filter — get issue metadata
+            filter_url = URL_TPL % ('filter.' + issue_path.split('/')[-2])
+            filter_headers = dict(init_headers, issues=issue_path)
+            with closing(self.browser.open(
+                    MechRequest(filter_url, None, filter_headers))) as r:
+                issue_data = json.loads(r.read())[0]
+            self.log('JoA issue: {}'.format(issue_data.get('issueName', '')))
+
+            # Step 4: Visit issue index page (establishes Referer)
+            index_url = BASE + issue_path + '.html'
+            sleep(2)
+            with closing(self.browser.open(index_url)):
+                pass
+
+            svc_headers = dict(common_headers, Referer=index_url)
+
+            def _get_svc(svc_name):
+                svc_url = (BASE + issue_path
+                           + '/jcr:content/main-content-section/'
+                           + svc_name + '.en.service')
+                req = MechRequest(svc_url, None, svc_headers)
+                with closing(self.browser.open(req)) as r:
+                    return json.loads(r.read())
+
+            def _add_articles(category, article_list):
+                for item in article_list:
+                    t   = item.get('articleTitle', '')
+                    raw_path = item.get('page', {}).get('path', '')
+                    u   = (BASE + raw_path + '.html').partition('#')[0] if raw_path else ''
+                    desc = item.get('articleAbstract', '')
+                    if t and u:
+                        arts.append({'title': t, 'url': u,
+                                      'description': desc or '',
+                                      'source': 'Journal of Accountancy'})
+                        if len(arts) >= limit:
+                            return True
+                return False
+
+            # Step 5: Fetch article lists
+            for svc, key in [
+                ('issuelanding/articles1', None),
+                ('issuelanding/articles2', None),
+            ]:
+                try:
+                    data = _get_svc(svc)
+                    if _add_articles('features', data):
+                        return arts
+                except Exception:
+                    pass
+
+            try:
+                for cat, items in _get_svc('articletypelist').items():
+                    if _add_articles(cat, items):
+                        return arts
+            except Exception:
+                pass
+
+        except Exception as e:
+            self.log('JoA index error: {}'.format(e))
+            # Fallback: simple issue page scrape
+            try:
+                soup = self.index_to_soup(issues_url)
+                for a in soup.findAll('a', href=lambda x: x and '/issues/' in x)[:limit]:
+                    title = self.tag_to_string(a).strip()
+                    if len(title) > 10:
+                        u = a['href']
+                        if u.startswith('/'): u = BASE + u
+                        arts.append({'title': title, 'url': u,
+                                      'description': '', 'source': 'Journal of Accountancy'})
+            except Exception:
+                pass
+
+        return arts
+
+    def _magazine(self, source, limit=10):
+        arts = []
+        try:
+            if source == 'HBR':
+                soup = self.index_to_soup('https://hbr.org/magazine')
+                a    = soup.find('a', href=lambda x: x and '/archive-toc/' in x)
+                if a:
+                    issue = self.index_to_soup('https://hbr.org' + a['href'])
+                    for h3 in issue.findAll('h3', attrs={'class': 'hed'})[:limit]:
+                        lnk = h3.find('a')
+                        if lnk:
+                            u = lnk['href']
+                            if u.startswith('/'): u = 'https://hbr.org' + u
+                            arts.append({'title': self.tag_to_string(lnk), 'url': u,
+                                          'description': '', 'source': 'HBR'})
+            elif source == 'JOFACCT':
+                arts = self._joa_index(limit)
+                # skip the rest of this block
+                pass
+            elif source == 'ECONOMIA':
+                pass  # now handled as plain RSS (https://www.icaew.com/rss/)
+            elif source == 'MIT_TR':
+                # Official Calibre MIT TR recipe (Michael Marotta, unkn0wn)
+                # Parses the preload script JSON to get article metadata & sections
+                try:
+                    import re as _re
+                    issue_url = 'http://www.technologyreview.com/magazine/'
+                    soup      = self.index_to_soup(issue_url)
+                    preload   = soup.find('script', id='preload')
+                    if preload and preload.contents:
+                        raw_js = preload.contents[0]
+                        m = _re.search(r'"children":\[{"name":"magazine-hero"', raw_js)
+                        if m:
+                            spl  = _re.split(r'(?=\{)', raw_js[m.start():], 1)[1]
+                            data = json.JSONDecoder().raw_decode(spl)[0]
+
+                    # Parse article list from page HTML using official recipe approach
+                    CLASS_PREFIXES = [
+                        'magazineHero__letter--',
+                        'teaserItem__title',
+                        'teaserItem--aside__title',
+                    ]
+                    from collections import OrderedDict as _OD
+                    feeds_mit = _OD()
+                    for div in soup.findAll(attrs={'class': lambda x: x and any(
+                            x.startswith(p) for p in CLASS_PREFIXES)}):
+                        a_tag = div.find('a', href=True)
+                        if not a_tag:
+                            continue
+                        title = self.tag_to_string(a_tag).strip()
+                        href  = a_tag['href']
+                        if not href.startswith('http'):
+                            href = ('https://www.technologyreview.com' + href
+                                    if href.startswith('/') else
+                                    'http://www.technologyreview.com' + href)
+                        if not title:
+                            continue
+                        desc     = ''
+                        sec_name = 'Articles'
+                        parent   = div.findParent(attrs={'class': lambda z: z and z.startswith(
+                            ('teaserItem__wrapper', 'teaserItem--aside__wrapper'))})
+                        if parent:
+                            ex = parent.find(attrs={'class': lambda x: x and x.startswith(
+                                ('teaserItem__excerpt', 'teaserItem--aside__excerpt'))})
+                            if ex:
+                                desc = self.tag_to_string(ex).strip()
+                            sec = parent.find(attrs={'class': lambda x: x and x.startswith(
+                                'teaserItem__eyebrowText')})
+                            if sec:
+                                sec_name = self.tag_to_string(sec).replace(
+                                    'Categorized in ', '').strip()
+                        if title:
+                            arts.append({'title': title, 'url': href,
+                                          'description': desc,
+                                          'source': 'MIT Technology Review'})
+                            if len(arts) >= limit:
+                                break
+                except Exception as e:
+                    self.log('MIT TR: {}'.format(e))
+                    # Fallback: simple link scrape
+                    try:
+                        soup = self.index_to_soup('http://www.technologyreview.com/magazine/')
+                        seen = set()
+                        for a in soup.findAll('a', href=True):
+                            href = a['href']
+                            if not href.startswith('/') or href in seen:
+                                continue
+                            title = self.tag_to_string(a).strip()
+                            if len(title) < 15:
+                                continue
+                            seen.add(href)
+                            arts.append({'title': title,
+                                          'url': 'https://www.technologyreview.com' + href,
+                                          'description': '', 'source': 'MIT TR'})
+                            if len(arts) >= limit:
+                                break
+                    except Exception:
+                        pass
+            elif source == 'WIRED_MAG':
+                pass  # now handled via RSS feeds
+            elif source == 'NATGEO':
+                for pg in ('animals', 'science', 'environment'):
+                    soup = self.index_to_soup('https://www.nationalgeographic.com/' + pg)
+                    for article in soup.findAll('article'):
+                        a = article.find('a', href=True)
+                        if not a:
+                            continue
+                        href = a['href']
+                        if href.startswith('/'):
+                            href = 'https://www.nationalgeographic.com' + href
+                        t_tag = article.find(attrs={'class': lambda c: c and 'Title' in ' '.join(c)})
+                        title = self.tag_to_string(t_tag or a).strip()
+                        if title and len(title) > 10:
+                            arts.append({'title': title, 'url': href,
+                                          'description': '', 'source': 'National Geographic'})
+                            if len(arts) >= limit:
+                                return arts
+            elif source == 'TIME_MAG':
+                soup = self.index_to_soup('https://time.com/magazine', as_tree=True)
+                for script in soup.iterdescendants('script'):
+                    txt = script.text or ''
+                    if 'Time.bootstrap =' in txt:
+                        data = json.loads(txt.partition('=')[2].lstrip())
+                        mag_data = data.get('magazine', {}).get('us', [{}])[0]
+                        for ar in mag_data.get('articles', []):
+                            title = ar.get('friendly_title') or ar.get('short_title', '')
+                            u     = ar.get('shortlink', '').replace('?p=', '')
+                            if not (title and u and 'content' in ar):
+                                continue
+                            # Build clean article HTML including cover image
+                            cover_url = ''
+                            try:
+                                cover_url = ar.get('hero', {}).get('src', {}).get('large', '')
+                            except Exception:
+                                pass
+                            authors_html = ''
+                            for aut in (ar.get('authors') or []):
+                                if isinstance(aut, dict) and aut.get('bio'):
+                                    authors_html += '<p class="byline">{}</p>'.format(aut['bio'])
+                            content_html = ar.get('content', '')
+                            img_html = '<figure><img src="{}"></figure>'.format(cover_url) if cover_url else ''
+                            full_html = (
+                                '<html><head><meta charset="utf-8"></head><body>'
+                                '<h1>{}</h1>{}{}<div>{}</div>'
+                                '</body></html>'
+                            ).format(title, authors_html, img_html, content_html)
+                            # Store full HTML as article URL via temp mechanism
+                            clean_url = u.split('?')[0]
+                            self._time_html_map[clean_url] = full_html
+                            arts.append({'title': title, 'url': u,
+                                          'description': ar.get('excerpt', ''),
+                                          'source': 'TIME'})
+                            if len(arts) >= limit:
+                                break
+                        break
+        except Exception as e:
+            self.log('Magazine [{}]: {}'.format(source, e))
+        return arts
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # BROWSER ROUTING  ──  proxy that routes per-URL to correct UA / cookies
+    #
+    # Root cause of FT failure in v3:
+    #   Calibre fetches articles via  self.get_browser().open_novisit(url)
+    #   Our override of self.open_novisit() was never called because Calibre
+    #   called open_novisit() on the BROWSER OBJECT, not on the recipe.
+    #   The standalone FT recipe fixes this by returning `self` from
+    #   get_browser() so self IS the browser.  We can't do that globally
+    #   (it would break auth-requiring sources) so we use a proxy instead.
+    # ─────────────────────────────────────────────────────────────────────────
+    def get_browser(self, *args, **kwargs):
+        return _RoutingBrowser(calibre_browser(user_agent=COMMON_UA))
+
+    def clone_browser(self, *args, **kwargs):
+        """Calibre calls clone_browser() on the recipe for parallel downloads."""
+        return self.get_browser()
+
+    # These aliases satisfy any Calibre code paths that call self.open*
+    @staticmethod
+    def _url_str(args):
+        if not args:
+            return ''
+        a = args[0]
+        if isinstance(a, str):
+            return a
+        for attr in ('get_full_url', 'full_url', 'get_host'):
+            if hasattr(a, attr):
+                try:
+                    return getattr(a, attr)()
+                except TypeError:
+                    return getattr(a, attr)
+        return str(a)
+
+    def open_novisit(self, *args, **kwargs):
+        return self.get_browser().open_novisit(*args, **kwargs)
+
+    open = open_novisit
+
+    def print_version(self, url):
+        # Reuters → mobile JSON endpoint
+        if ('reuters.com' in url and '/mobile/' not in url
+                and 'rss' not in url and 'api' not in url):
+            return (url.replace('https://www.reuters.com',
+                                 'https://www.reuters.com/mobile/v1')
+                    + '?outputType=json')
+        # Bloomberg longURL → BW direct HTML endpoint (v3 optimisation)
+        if ('bloomberg.com/news/articles/' in url
+                and 'cdn-mobapi' not in url and 'archive' not in url):
+            slug = url.split('bloomberg.com')[-1]
+            return ('https://cdn-mobapi.bloomberg.com/wssmobile/v1/bw/news'
+                    + slug)
+        # WSJ → archive.is bypass
+        if ('wsj.com' in url and 'dowjones.io' not in url
+                and 'archive.is' not in url):
+            return 'https://archive.is/latest/' + url
+        # RT: strip query params (official recipe)
+        if 'rt.com' in url and '?' in url:
+            return url.split('?')[0]
+        # Economist: Android GraphQL API → PersistentTemporaryFile → file:///
+        # The Android app endpoint bypasses the paywall entirely.
+        if ('economist.com' in url
+                and '/interactive/' not in url
+                and 'weeklyedition' not in url
+                and not url.startswith('file:///')):
+            try:
+                from calibre.ptempfile import PersistentTemporaryFile
+                raw_bytes = self._economist_get_article(url)
+                pt = PersistentTemporaryFile('.html')
+                pt.write(raw_bytes)
+                pt.close()
+                return 'file:///' + pt.name
+            except Exception as e:
+                self.log('Economist API [{}]: {} — web fallback'.format(url, e))
+                return url
+        # TMZ → clean print layout
+        if 'tmz.com' in url and not url.endswith('/print'):
+            return url.rstrip('/') + '/print'
+        return url
+
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # SOURCE-SPECIFIC HTML EXTRACTION
+    # For sources that serve full web pages via RSS (no JSON API),
+    # we apply the keep_only_tags selectors from each source's individual
+    # Calibre recipe (agency.rtf).  Runs in preprocess_raw_html on the
+    # original source HTML before Calibre normalises class names.
+    # ─────────────────────────────────────────────────────────────────────────
+    def _html_extract(self, raw, url):
+        """
+        Apply source-specific keep_only_tags equivalent.
+        Returns clean article HTML, or None if no rule matches.
+        """
+        from calibre.ebooks.BeautifulSoup import BeautifulSoup
+
+        def _cls(*names):
+            """BeautifulSoup attrs dict matching any of the given CSS class names."""
+            return {'class': lambda c: c and any(
+                n in (c if isinstance(c, str) else ' '.join(c)) for n in names
+            )}
+
+        # Map URL-domain substring → list of (tag_or_True, attrs) selectors.
+        # tag=True means findAll(attrs=attrs) with no tag restriction.
+        RULES = {
+            # ET all sections: artText (markets/industry), Normal (tech),
+            # div#articleText (some tech templates), <article> fallback
+            'economictimes.indiatimes.com': [
+                ('h1', {}),
+                (True, _cls('artByline','artSyn','artImg','artText',
+                             'publisher','publish_on','slideshowPackage',
+                             'Normal','article-body','article__content',
+                             'content-body','story-content')),
+                ('div',  {'id': 'articleText'}),
+                ('div',  {'id': 'article-content'}),
+                ('div',  {'id': 'content-body'}),
+                ('article', {}),
+            ],
+            'espn.com': [
+                (True, _cls('article-header','article-body')),
+            ],
+            'aljazeera.com': [
+                (True, _cls('article-header','article-featured-image',
+                             'wysiwyg--all-content')),
+            ],
+            'thehindu.com': [
+                (True, _cls('article-section')),
+            ],
+            'hindustantimes.com': [
+                (True, _cls('fullStory','dateTime','storyBy','storyDetails',
+                             'detail','freemiumText')),
+            ],
+            'indianexpress.com': [
+                (True, _cls('heading-part','full-details','top-image-part',
+                             'story_details','ie-authorbox','ie-custom-caption')),
+            ],
+            'timesofindia.indiatimes.com': [
+                ('h1', {}),
+                ('div', {'id': 'articleText'}),
+                (True, _cls('artText','Normal','W_hs','ga-headline')),
+            ],
+            'firstpost.com': [
+                (True, _cls('article-sect')),
+            ],
+            'moneycontrol.com': [
+                (True, {'id': lambda x: x and x.startswith('article-')}),
+            ],
+            'livemint.com': [
+                ('article', {'id': lambda x: x and (
+                    x.startswith('article_') or x.startswith('box_')
+                )}),
+                (True, _cls('contentSec')),
+                (True, {'class': lambda c: c and any(
+                    p in ' '.join(c if isinstance(c,list) else [c])
+                    for p in ['storyPage_storyBox__','storyPage_story__']
+                )}),
+            ],
+            'business-standard.com': [
+                ('h1', {}),
+                (True, _cls('p-content','article-detail-content',
+                             'story-content','dctn')),
+            ],
+            'theprint.in': [
+                (True, _cls('td-post-title','td-post-content')),
+            ],
+            'deccanherald.com': [
+                ('h1', {}),
+                (True, _cls('article-title','article-author__name')),
+                ('div', {'id': 'main-content'}),
+            ],
+            'cnn.com': [
+                (True, _cls('headline__wrapper','headline__sub-container',
+                             'article__main')),
+            ],
+            'foxnews.com': [
+                ('h1', {}),
+                (True, _cls('article-body','featured-image','author','date')),
+                (True, {'itemprop': 'articleBody'}),
+            ],
+            'nbcnews.com':  [(True, _cls('article-hero__container','article-body'))],
+            'msnbc.com':    [(True, _cls('article-hero__container','article-body'))],
+            'nypost.com':   [(True, _cls('article-header','single__content'))],
+            'theguardian.com': [
+                ('h1', {}),
+                (True, _cls('article-body-commercial-selector',
+                             'content__article-body',
+                             'article__body','dcr-')),
+            ],
+            'independent.co.uk': [
+                (True, _cls('body-content','headline','sub-headline',
+                             'hero-image','author')),
+            ],
+            # FT: keep_only equivalent (o-topper__* classes are stable)
+            'ft.com': [
+                (True, {'class': lambda c: c and any(
+                    x in ' '.join(c if isinstance(c, list) else [c])
+                    for x in ['body_json', 'o-topper__topic', 'o-topper__headline',
+                               'o-topper__standfirst', 'article-info__time-byline-content',
+                               'o-topper__visual', 'main-image']
+                )}),
+                ('article', {'id': 'article-body'}),
+            ],
+            # RT: official recipe keep_only_tags
+            'rt.com': [
+                ('div', {'class': 'article'}),
+            ],
+            'hbr.org': [
+                ('h1', {}),
+                (True, _cls('article-body','article-summary',
+                             'article-ideainbrief','article-callout',
+                             'contentSectionArticlePage')),
+            ],
+            'arstechnica.com': [
+                (True, _cls('main','post-meta','article-guts',
+                             'standalone','article-header','article-body')),
+            ],
+            # CNET: from official Calibre recipe (Kovid Goyal)
+            # recursions=1 handled via preprocess_html data-src rescue
+            'cnet.com': [
+                ('h1', {}),
+                (True, {'section': 'author'}),  # section="author" attribute
+                ('div', {'id': 'article-body'}),
+                ('div', {'id': 'cnetReview'}),
+                (True,  _cls('deal-content')),
+            ],
+            'politico.com': [
+                ('h1', {}),
+                (True, _cls('story__body','article__body',
+                             'story-text','content-group')),
+            ],
+            'euronews.com':          [('article', {})],
+            'france24.com':          [('article', {}), (True, _cls('t-content__body'))],
+            'channelnewsasia.com':   [('article', {}), (True, _cls('article-body'))],
+            'dw.com':                [('article', {})],
+            'timesofisrael.com':
+                [('h1', {}), (True, _cls('the-content','article-body'))],
+            'allafrica.com':
+                [('article', {}), (True, _cls('article__body','story-body'))],
+            'techcrunch.com':
+                [('article', {}), (True, _cls('article-content','post-block'))],
+            'theverge.com':          [('article', {})],
+            # Wired: official Calibre recipe keep_only_tags
+            'wired.com': [
+                (True, _cls('content-header', 'lead-asset', 'article__body')),
+            ],
+            'venturebeat.com':       [('article', {})],
+            # MIT Technology Review: official recipe prefixed_classes
+            'technologyreview.com': [
+                (True, {'class': lambda c: c and any(
+                    ' '.join(c if isinstance(c, list) else [c]).split()[0].startswith(x)
+                    if (' '.join(c if isinstance(c, list) else [c]).split())
+                    else False
+                    for x in ['contentHeader', 'contentArticleHeader', 'contentBody']
+                )}),
+            ],
+            'news.yahoo.com':
+                [('h1', {}), (True, {'itemprop': 'articleBody'})],
+            # Business Insider
+            'businessinsider.com': [
+                ('h1', {}),
+                (True, _cls('article-body-content', 'content-lock-content',
+                             'piano-article', 'article__content')),
+                ('div', {'id': 'piano-inline-content-wrapper'}),
+            ],
+            'rd.com': [
+                (True, _cls('post-title','post-author','post-date',
+                             'featured-image','post-body','entry-title')),
+            ],
+            # AICPA / Journal of Accountancy
+            'aicpa-cima.com': [
+                ('h1', {}),
+                (True, _cls('article-content', 'article-body',
+                             'content-body', 'article__body',
+                             'rich-text', 'article-detail')),
+                ('article', {}),
+            ],
+            # JoA: contentSectionArticlePage class removed after aicpa-cima.com
+            # platform migration. Use broad fallback selectors.
+            'journalofaccountancy.com': [
+                ('h1', {}),
+                (True, _cls('contentSectionArticlePage', 'article-content',
+                             'article-body', 'content-body', 'rich-text')),
+                ('article', {}),
+                ('main',    {}),
+                ('div',     {'id': lambda x: x and 'content' in x.lower()}),
+            ],
+            'fm-magazine.com': [
+                ('article', {}),
+                (True, _cls('article-body', 'article-content')),
+            ],
+            # ICAEW / Economia (now via RSS, extractor for article body)
+            'icaew.com': [
+                ('h1', {}),
+                (True, _cls('intro', 'articleCopy', 'article-body',
+                             'article__body', 'content-body')),
+                ('article', {}),
+            ],
+            'economia.icaew.com': [
+                ('h1', {}),
+                (True, _cls('intro', 'articleCopy')),
+            ],
+        }
+
+        url_lower = (url or '').lower()
+        matched = None
+        for domain, rules in RULES.items():
+            if domain in url_lower:
+                matched = rules
+                break
+        if matched is None:
+            return None
+
+        try:
+            soup = BeautifulSoup(raw)
+            body = soup.find('body')
+            if not body:
+                return None
+
+            parts = []
+            seen_ids = set()
+            for tag_name, attrs in matched:
+                if tag_name is True:
+                    found = body.findAll(attrs=attrs)
+                else:
+                    found = body.findAll(tag_name, attrs=attrs)
+                for el in found:
+                    el_id = id(el)
+                    if el_id in seen_ids:
+                        continue
+                    # Skip if already captured as child of existing part
+                    is_child = False
+                    for p in parts:
+                        try:
+                            if el in p.descendants:
+                                is_child = True
+                                break
+                        except Exception:
+                            pass
+                    if not is_child:
+                        parts.append(el)
+                        seen_ids.add(el_id)
+
+            if not parts:
+                return None
+            return '<html><body>' + ''.join(str(p) for p in parts) + '</body></html>'
+        except Exception:
+            return None
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # PREPROCESS RAW HTML  ──  route to source-specific parsers
+    # ─────────────────────────────────────────────────────────────────────────
+    def preprocess_raw_html(self, raw, url):
+        try:
+            if 'reuters.com/mobile' in url and 'outputType=json' in url:
+                return _reuters_parse(raw, self._img_width)
+
+            # Bloomberg BW endpoint → HTML already; just add the header from packed meta
+            if ('/wssmobile/v1/bw/news/articles/' in url
+                    or '/wssmobile/v1/bw/news/stories/' in url):
+                try:
+                    payload = json.loads(raw)
+                    bw_html = payload.get('html', '')
+                except Exception:
+                    bw_html = raw if raw.strip().startswith('<') else ''
+                # Description field carries the packed metadata
+                # (accessed via article object — passed as empty here, header built later)
+                return '<html><body><div id="bb-body">' + bw_html + '</div></body></html>'
+
+            # TIME: return prebuilt HTML stored during parse_index
+            # (stored as a temp file by print_version mapping)
+            if 'time.com' in url and hasattr(self, '_time_html_map'):
+                cached = self._time_html_map.get(url.split('?')[0])
+                if cached:
+                    return cached
+
+            if 'bbc.co.uk' in url or 'bbc.com' in url:
+                parsed = _bbc_parse(raw, self.abort_article)
+                if parsed != raw:
+                    return parsed
+
+            if 'ft.com' in url:
+                rss_desc = getattr(self, '_ft_desc_cache', {}).get(url.split('?')[0], '')
+                return _ft_parse(raw, url, rss_desc=rss_desc)
+
+            if 'washingtonpost.com' in url:
+                parsed = _wapo_parse(raw, url)
+                if parsed != raw:
+                    return parsed
+
+            if 'economist.com' in url:
+                return _economist_parse(raw, url, self._img_width)
+
+            if 'asia.nikkei.com' in url:
+                parsed = _nikkei_parse(raw, url)
+                if parsed != raw:
+                    return parsed
+
+            if 'thetimes.com' in url:
+                return _times_bypass(raw, url, self.index_to_soup)
+
+            if 'nytimes.com' in url:
+                # Try the live parser first (works in full Calibre installs)
+                try:
+                    from calibre.live import load_module
+                    nyt = load_module('calibre.web.site_parsers.nytimes')
+                    result = nyt.extract_html(self.index_to_soup(raw), url)
+                    if result and len(result) > 500:
+                        return result
+                except Exception:
+                    pass
+                # Fallback: __NEXT_DATA__ extraction (same as WaPo/Economist approach)
+                try:
+                    from html5_parser import parse as html5parse
+                    root    = html5parse(raw)
+                    scripts = root.xpath('//script[@id="__NEXT_DATA__"]')
+                    if scripts:
+                        data    = json.loads(scripts[0].text)
+                        # NYT article data is at various paths depending on article type
+                        art = None
+                        for path in (
+                            ['props', 'pageProps', 'initialData', 'data', 'article'],
+                            ['props', 'pageProps', 'data', 'article'],
+                            ['props', 'pageProps', 'article'],
+                        ):
+                            node = data
+                            try:
+                                for k in path:
+                                    node = node[k]
+                                art = node
+                                break
+                            except (KeyError, TypeError):
+                                pass
+                        if art:
+                            headline = art.get('headline', {}).get('default', '') or ''
+                            summary  = art.get('summary', '') or ''
+                            byline   = art.get('byline', {}).get('original', '') or ''
+                            # Lead image
+                            img_html = ''
+                            try:
+                                lead = art['leadArt']['media']['crops'][0]['renditions'][0]
+                                img_html = '<figure><img src="{}"></figure>'.format(
+                                    lead.get('url', ''))
+                            except Exception:
+                                pass
+                            # Body paragraphs
+                            body = ''
+                            for block in (art.get('body') or []):
+                                if block.get('type') == 'paragraph':
+                                    body += '<p>{}</p>'.format(block.get('text', ''))
+                                elif block.get('type') == 'header':
+                                    body += '<h4>{}</h4>'.format(block.get('text', ''))
+                            if headline:
+                                return (
+                                    '<html><body><article>'
+                                    '<h1>{}</h1>'.format(headline)
+                                    + ('<p class="desc">{}</p>'.format(summary) if summary else '')
+                                    + ('<p class="byline">{}</p>'.format(byline) if byline else '')
+                                    + img_html + body
+                                    + '</article></body></html>'
+                                )
+                except Exception:
+                    pass
+
+            if 'nationalgeographic.com' in url:
+                try:
+                    from calibre.live import load_module
+                    ng = load_module('calibre.web.site_parsers.natgeo')
+                    return ng.extract_html(raw)
+                except Exception:
+                    pass
+
+            if 'hbr.org' in url:
+                parsed = _hbr_parse(raw, url)
+                if parsed != raw:
+                    return parsed
+
+        except Exception as err:
+            self.log('preprocess_raw_html [{}]: {}'.format(url, err))
+
+        # Source-specific HTML extraction for non-JSON sources (ET, ESPN, etc.)
+        # Runs AFTER the JSON parsers so they take priority
+        extracted = self._html_extract(raw, url)
+        if extracted:
+            return extracted
+
+        return raw
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # POPULATE ARTICLE METADATA
+    # Inject source badge + reading time into article header.
+    # Also completes Bloomberg header from packed metadata in description.
+    # ─────────────────────────────────────────────────────────────────────────
+    def populate_article_metadata(self, article, soup, first):
+        url    = article.url or ''
+        source = getattr(article, 'source', '') or ''
+        rt     = getattr(article, 'read_time', '') or ''
+
+        # ── Bloomberg: rebuild header from packed metadata ─────────────────
+        if 'bloomberg.com' in url or 'cdn-mobapi' in url:
+            packed = article.text_summary or article.summary or ''
+            if _BB_META_SEP in packed:
+                meta      = _bloomberg_unpack_meta(packed)
+                bb_header = _bloomberg_build_html(meta, '', self._img_width)
+                bb_soup   = self.index_to_soup(bb_header)
+                # Prepend the header <div> before the BW body
+                body = soup.find('div', id='bb-body')
+                if body:
+                    header_div = bb_soup.find('div')
+                    if header_div:
+                        body.insert_before(header_div)
+                # Reading time from wordCount
+                wc = meta.get('word_count', '0')
+                try:
+                    rt = '{} min read'.format(max(1, round(int(wc) / 250)))
+                except Exception:
+                    pass
+                source = 'Bloomberg'
+
+        # ── Inject source badge + reading time at top of article ──────────
+        # Only on first fetch (first page of multi-page articles)
+        if first:
+            badge_html = ''
+            if source:
+                badge_html += '<span class="source-badge">{}</span> '.format(source)
+            if rt:
+                badge_html += '<span class="read-time">{}</span>'.format(rt)
+            if badge_html:
+                existing = soup.find('body')
+                if existing:
+                    badge_tag = self.index_to_soup(
+                        '<div class="art-meta">{}</div>'.format(badge_html)
+                    )
+                    first_child = existing.find(True)
+                    if first_child:
+                        first_child.insert_before(badge_tag.find('div'))
+
+        # Store summary for TOC description
+        if not article.text_summary:
+            p = soup.find('p')
+            if p:
+                article.text_summary = self.tag_to_string(p)[:200]
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # DIGEST SUMMARY  ──  build one-card HTML from cached RSS metadata
+    # ─────────────────────────────────────────────────────────────────────────
+    def _build_summary_html(self, art):
+        title  = art.get('title', '')
+        desc   = art.get('description', '') or ''
+        source = art.get('source', '')
+        url    = art.get('url', '')
+        # Bloomberg: packed metadata → extract abstract bullet list
+        if _BB_META_SEP in desc:
+            meta   = _bloomberg_unpack_meta(desc)
+            points = [p for p in meta.get('abstract', '').split('||') if p.strip()]
+            desc   = ('<ul class="abstract">'
+                      + ''.join('<li>{}</li>'.format(p) for p in points)
+                      + '</ul>') if points else meta.get('summary', '')
+        return (
+            '<html><body><article>'
+            + ('<p class="label">{}</p>'.format(source) if source else '')
+            + '<h1>{}</h1>'.format(title)
+            + ('<div class="desc">{}</div>'.format(desc) if desc else '')
+            + '</article></body></html>'
+        )
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # PREPROCESS HTML  ──  image rescue + layout normalisation (unchanged)
+    # ─────────────────────────────────────────────────────────────────────────
+    def preprocess_html(self, soup):
+        # ── FT: apply official recipe's HTML cleanup ──────────────────────
+        # Only for FT articles (identified by sc-* styled-component classes
+        # or o-topper class names which are stable FT identifiers)
+        url = getattr(soup, '_calibre_url', '')
+        if not url:
+            # Try to detect FT from class patterns
+            sc_classes = soup.findAll(attrs={'class': lambda c: c and any(
+                'o-topper' in x or 'n-content' in x
+                for x in (c if isinstance(c, list) else [c])
+            )})
+            if sc_classes:
+                soup = _ft_postprocess_html(soup)
+
+        # ── MIT Technology Review: srcset→src + ?w=800 sizing ────────
+        url_attr = getattr(soup, '_calibre_url', '') or ''
+        if 'technologyreview.com' in url_attr:
+            for img in soup.findAll(srcset=True):
+                first_url = img['srcset'].split()[0]
+                if first_url.startswith('//'):
+                    first_url = 'http:' + first_url
+                elif not first_url.startswith('http'):
+                    first_url = 'https://www.technologyreview.com' + first_url
+                img['src'] = first_url
+                del img['srcset']
+            for img in soup.findAll('img', attrs={'src': True}):
+                img['src'] = img['src'].split('?')[0] + '?w=800'
+            for cap in soup.findAll('figcaption'):
+                cap['id'] = 'cap-d'
+            for credit in soup.findAll(attrs={'class': lambda c: c and any(
+                    x in ' '.join(c if isinstance(c, list) else [c])
+                    for x in ['image__credit', 'image-credit'])}):
+                credit['id'] = 'cre-d'
+            for el in soup.findAll(attrs={'class': lambda c: c and any(
+                    ' '.join(c if isinstance(c, list) else [c]).startswith(x)
+                    for x in ['contentArticleHeader__publishDate', 'byline__wrapper'])}):
+                el['id'] = 'pub-d'
+
+        # ── RT: rescue data-srcset from preceding <source> tag ────────
+        # Official RT recipe: pick the /l/ (large) resolution from data-srcset
+        for img in soup.findAll('img'):
+            prev_source = img.find_previous_sibling(
+                'source', attrs={'data-srcset': True})
+            if prev_source:
+                for candidate in prev_source['data-srcset'].split(','):
+                    cand = candidate.split()[0].strip() if candidate.split() else ''
+                    if '/l/' in cand:
+                        img['src'] = cand
+                        break
+                else:
+                    # No /l/ found — take the last (largest) candidate
+                    parts = [c.split()[0].strip() for c in prev_source['data-srcset'].split(',') if c.split()]
+                    if parts:
+                        img['src'] = parts[-1]
+        for src_tag in soup.findAll('source'):
+            src_tag.decompose()
+
+        LAZY_ATTRS = (
+            'data-src', 'data-lazy-src', 'data-original',
+            'data-flickity-lazyload-srcset', 'data-native-src',
+            'data-lazy', 'data-echo', 'data-bg',
+        )
+        for img in soup.findAll('img'):
+            src = img.get('src', '')
+            is_placeholder = (
+                not src or not src.startswith('http')
+                or any(x in src for x in ('placeholder', '1x1', 'pixel.gif',
+                                           'spacer', 'blank.gif'))
+            )
+            if is_placeholder:
+                rescued = False
+                for attr in LAZY_ATTRS:
+                    val = (img.get(attr) or '').strip()
+                    if val and val.startswith('http'):
+                        img['src'] = val.split()[0]
+                        rescued = True
+                        break
+                if not rescued:
+                    srcset = (img.get('srcset') or '').strip()
+                    if srcset:
+                        candidates = [
+                            p.strip().split()[0]
+                            for p in srcset.split(',')
+                            if p.strip().split() and p.strip().split()[0].startswith('http')
+                        ]
+                        if candidates:
+                            img['src'] = candidates[-1]
+
+        for img in soup.findAll('img'):
+            src = img.get('src', '')
+            if not src or not src.startswith('http'):
+                img.decompose()
+            elif any(x in src for x in ('placeholder', '1x1', 'spacer', 'blank.gif', 'pixel.gif')):
+                img.decompose()
+
+        for source in soup.findAll('source', attrs={'srcset': True}):
+            sib = source.find_next_sibling('img')
+            if sib and not sib.get('src'):
+                parts = source['srcset'].split(',')
+                if parts:
+                    sib['src'] = parts[-1].strip().split()[0]
+            source.decompose()
+
+        for img in soup.findAll('img'):
+            if not img.get('alt'):
+                img['alt'] = ''
+
+        for tag in soup.findAll(['h2', 'h3']):
+            tag.name = 'h4'
+
+        TRACKER = re.compile(
+            r'[?&](utm_[^&]+|ref=[^&]+|source=[^&]+|fbclid=[^&]+)(&|$)', re.I)
+        for a in soup.findAll('a', href=True):
+            a['href'] = TRACKER.sub(r'\2', a['href']).rstrip('?&')
+
+        return soup
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # POSTPROCESS HTML  ──  remove empty containers
+    # ─────────────────────────────────────────────────────────────────────────
+    def postprocess_html(self, soup, first_fetch):
+        # ── CNET: move h1[itemprop=headline] to body top (official recipe) ──
+        for h1 in soup.findAll(itemprop='headline'):
+            h1.extract()
+            if first_fetch:
+                body = soup.find('body')
+                if body:
+                    body.insert(1, h1)
+        # ── CNET: strip pagination divs ────────────────────────────────────
+        for div in soup.findAll(attrs={'class': 'pagination'}):
+            div.extract()
+        for div in soup.findAll(attrs={'data-update-area': 'pagination'}):
+            div.extract()
+        # ── CNET: zero out img dimensions ──────────────────────────────────
+        # (prevents EPUB renderers from using stale width/height attributes)
+        for img in soup.findAll('img'):
+            img['height'] = img['width'] = ''
+        # ── General: remove empty block containers ──────────────────────────
+        for tag in soup.findAll(['div', 'section', 'aside']):
+            if not tag.get_text(strip=True) and not tag.find('img'):
+                tag.decompose()
+        # ── Digest truncation: cap each article at 200 words ────────────────
+        # Keeps one leading image if present; removes body text beyond cap.
+        body = soup.find('body')
+        if body:
+            total = 0
+            for p in body.findAll('p'):
+                wc = len(p.get_text(strip=True).split())
+                if total + wc > 200:
+                    for after in p.find_all_next('p'):
+                        after.decompose()
+                    p.decompose()
+                    break
+                total += wc
+        return soup
