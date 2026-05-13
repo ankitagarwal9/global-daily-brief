@@ -261,6 +261,7 @@ CHANGES IN v5:
 # ─────────────────────────────────────────────────────────────────────────────
 # IMPORTS
 # ─────────────────────────────────────────────────────────────────────────────
+import html
 import json
 import math
 import random
@@ -268,7 +269,7 @@ import re
 import time
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlparse
 
 from calibre import browser as calibre_browser
 from calibre.web.feeds.news import BasicNewsRecipe
@@ -403,8 +404,8 @@ def _econ_parse_txt(ty):
         'drop_caps':     lambda: ['<b>{}</b>'.format(ch_text())],
         'italic':        lambda: ['<i>{}</i>'.format(ch_text())],
         'linebreak':     lambda: ['<br>'],
-        'external_link': lambda: ['<a href="{}">{}</a>'.format(href, ch_text())],
-        'internal_link': lambda: ['<a href="{}">{}</a>'.format(href, ch_text())],
+        'external_link': lambda: ['<a href="{}">{}</a>'.format(href if href.startswith(('https://', 'http://', '#', '/')) else '#', ch_text())],
+        'internal_link': lambda: ['<a href="{}">{}</a>'.format(href if href.startswith(('https://', 'http://', '#', '/')) else '#', ch_text())],
         'ufinish':       lambda: [t for c in children for t in _econ_parse_txt(c)],
         'subscript':     lambda: ['<sub>{}</sub>'.format(ch_text())],
         'superscript':   lambda: ['<sup>{}</sup>'.format(ch_text())],
@@ -707,7 +708,10 @@ def _bbc_fragment(x):
                 if styles else text)
     if xt == 'urlLink':
         m = x.get('model', {})
-        return '<a href="{}">{}</a>'.format(m.get('locator', '#'), m.get('text', ''))
+        _loc = m.get('locator', '#')
+        if not _loc.startswith(('https://', 'http://', '#', '/')):
+            _loc = '#'
+        return '<a href="{}">{}</a>'.format(_loc, html.escape(m.get('text', '')))
     return ''
 
 
@@ -805,17 +809,17 @@ def _reuters_parse(raw, img_width='480'):
         if not isinstance(det, dict) or det.get('type') != 'article_detail':
             continue
         art   = det['data']['article']
-        body += '<h1>{}</h1>'.format(art.get('title', ''))
+        body += '<h1>{}</h1>'.format(html.escape(art.get('title', '')))
         if art.get('description'):
-            body += '<p class="desc">{}</p>'.format(art['description'])
+            body += '<p class="desc">{}</p>'.format(html.escape(art['description']))
         if art.get('authors'):
             body += '<p class="byline">By {}</p>'.format(
-                ', '.join(a.get('byline', '') for a in art['authors']))
+                html.escape(', '.join(a.get('byline', '') for a in art['authors'])))
         th = art.get('thumbnail')
         if th and th.get('type') == 'image':
             body += '<figure><img src="{}"><figcaption>{}</figcaption></figure>'.format(
-                th.get('resizer_url', '').split('&')[0] + res,
-                th.get('caption', ''))
+                html.escape(th.get('resizer_url', '').split('&')[0] + res, quote=True),
+                html.escape(th.get('caption', '')))
         upd = art.get('updated_time') or art.get('display_time', '')
         if upd:
             try:
@@ -977,7 +981,7 @@ def _ft_parse(raw, url, rss_desc=''):
         img_url = m.group()[1:-1]
         if 'studio' not in img_url:
             img_url = resize_img(img_url)
-        return '<span><img src="{}"></span></p><p>'.format(img_url)
+        return '<span><img src="{}"></span></p><p>'.format(html.escape(img_url, quote=True))
 
     try:
         from html5_parser import parse as html5parse
@@ -2743,7 +2747,8 @@ class GlobalDailyBrief(BasicNewsRecipe):
             return url.split('?')[0]
         # Economist: Android GraphQL API → PersistentTemporaryFile → file:///
         # The Android app endpoint bypasses the paywall entirely.
-        if ('economist.com' in url
+        _econ_host = urlparse(url).netloc.lower()
+        if ((_econ_host == 'economist.com' or _econ_host.endswith('.economist.com'))
                 and '/interactive/' not in url
                 and 'weeklyedition' not in url
                 and not url.startswith('file:///')):
@@ -3250,6 +3255,11 @@ class GlobalDailyBrief(BasicNewsRecipe):
     # PREPROCESS HTML  ──  image rescue + layout normalisation (unchanged)
     # ─────────────────────────────────────────────────────────────────────────
     def preprocess_html(self, soup):
+        # ── Strip all on* event handler attributes (SEC-003) ──────────────
+        for tag in soup.find_all(True):
+            for attr in list(tag.attrs.keys()):
+                if attr.lower().startswith('on'):
+                    del tag.attrs[attr]
         # ── FT: apply official recipe's HTML cleanup ──────────────────────
         # Only for FT articles (identified by sc-* styled-component classes
         # or o-topper class names which are stable FT identifiers)
